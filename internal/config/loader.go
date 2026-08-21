@@ -1,0 +1,61 @@
+package config
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/spf13/viper"
+)
+
+// Loader 负责 DVM 配置的加载与保存。
+// 接口优先设计，便于在测试中替换为内存实现。
+type Loader interface {
+	// Load 从指定 TOML 文件加载配置。
+	Load(configFile string) (*Config, error)
+	// Save 将配置保存为 TOML 文件，若文件已存在则覆盖。
+	Save(configFile string, cfg *Config) error
+}
+
+// viperLoader 基于 spf13/viper 实现 Loader。
+type viperLoader struct{}
+
+// NewLoader 返回基于 viper 的配置加载器。
+func NewLoader() Loader {
+	return &viperLoader{}
+}
+
+// Load 从 configFile 读取 TOML 配置。
+func (l *viperLoader) Load(configFile string) (*Config, error) {
+	v := viper.New()
+	v.SetConfigFile(configFile)
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("读取配置文件失败: %w", err)
+	}
+	return &Config{
+		Paths: PathsConfig{
+			Runtimes: v.GetString("paths.runtimes"),
+			Shims:    v.GetString("paths.shims"),
+			Cache:    v.GetString("paths.cache"),
+		},
+	}, nil
+}
+
+// Save 将 cfg 写入 configFile。
+// 使用 viper 写入，确保父目录存在。
+func (l *viperLoader) Save(configFile string, cfg *Config) error {
+	v := viper.New()
+	v.SetConfigType("toml")
+	v.Set("paths.runtimes", cfg.Paths.Runtimes)
+	v.Set("paths.shims", cfg.Paths.Shims)
+	v.Set("paths.cache", cfg.Paths.Cache)
+
+	// viper 的 WriteConfigAs 要求父目录存在。
+	dir := filepath.Dir(configFile)
+	if err := mkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	if err := v.WriteConfigAs(configFile); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+	return nil
+}

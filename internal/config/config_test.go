@@ -1,0 +1,143 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func TestDefaultConfig(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Paths.Runtimes != "runtimes" {
+		t.Errorf("DefaultConfig().Paths.Runtimes = %q, want %q", cfg.Paths.Runtimes, "runtimes")
+	}
+	if cfg.Paths.Shims != "shims" {
+		t.Errorf("DefaultConfig().Paths.Shims = %q, want %q", cfg.Paths.Shims, "shims")
+	}
+	if cfg.Paths.Cache != "cache" {
+		t.Errorf("DefaultConfig().Paths.Cache = %q, want %q", cfg.Paths.Cache, "cache")
+	}
+}
+
+func TestViperLoader_SaveAndLoad(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "config.toml")
+
+	loader := NewLoader()
+	cfg := DefaultConfig()
+
+	// 首次保存应成功
+	if err := loader.Save(cfgFile, cfg); err != nil {
+		t.Fatalf("Save() 第一次失败: %v", err)
+	}
+	// 文件应存在
+	exists, err := IsConfigFileExists(cfgFile)
+	if err != nil {
+		t.Fatalf("IsConfigFileExists() 错误: %v", err)
+	}
+	if !exists {
+		t.Fatalf("配置文件未创建: %s", cfgFile)
+	}
+
+	// 加载并校验字段
+	loaded, err := loader.Load(cfgFile)
+	if err != nil {
+		t.Fatalf("Load() 失败: %v", err)
+	}
+	if loaded.Paths.Runtimes != cfg.Paths.Runtimes {
+		t.Errorf("Loaded.Runtimes = %q, want %q", loaded.Paths.Runtimes, cfg.Paths.Runtimes)
+	}
+	if loaded.Paths.Shims != cfg.Paths.Shims {
+		t.Errorf("Loaded.Shims = %q, want %q", loaded.Paths.Shims, cfg.Paths.Shims)
+	}
+	if loaded.Paths.Cache != cfg.Paths.Cache {
+		t.Errorf("Loaded.Cache = %q, want %q", loaded.Paths.Cache, cfg.Paths.Cache)
+	}
+}
+
+func TestViperLoader_SaveCreatesParentDir(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "sub", "deep", "config.toml")
+
+	loader := NewLoader()
+	if err := loader.Save(cfgFile, DefaultConfig()); err != nil {
+		t.Fatalf("Save() 未创建父目录: %v", err)
+	}
+	if _, err := os.Stat(cfgFile); err != nil {
+		t.Fatalf("配置文件未创建: %v", err)
+	}
+}
+
+func TestViperLoader_LoadMissingFile(t *testing.T) {
+	tmp := t.TempDir()
+	loader := NewLoader()
+	_, err := loader.Load(filepath.Join(tmp, "nonexistent.toml"))
+	if err == nil {
+		t.Fatal("Load() 应返回错误，但返回 nil")
+	}
+}
+
+func TestIsConfigFileExists(t *testing.T) {
+	tmp := t.TempDir()
+
+	// 不存在
+	exists, err := IsConfigFileExists(filepath.Join(tmp, "no.toml"))
+	if err != nil {
+		t.Fatalf("IsConfigFileExists() 错误: %v", err)
+	}
+	if exists {
+		t.Error("不存在文件应返回 false")
+	}
+
+	// 存在
+	cfgFile := filepath.Join(tmp, "yes.toml")
+	if err := os.WriteFile(cfgFile, []byte("test"), 0644); err != nil {
+		t.Fatalf("WriteFile 失败: %v", err)
+	}
+	exists, err = IsConfigFileExists(cfgFile)
+	if err != nil {
+		t.Fatalf("IsConfigFileExists() 错误: %v", err)
+	}
+	if !exists {
+		t.Error("存在文件应返回 true")
+	}
+
+	// 目录代替文件应返回 false
+	exists, err = IsConfigFileExists(tmp)
+	if err != nil {
+		t.Fatalf("IsConfigFileExists() 错误: %v", err)
+	}
+	if exists {
+		t.Error("目录不应视为配置文件")
+	}
+}
+
+func TestResolveRelativePath(t *testing.T) {
+	// 期望值使用 filepath.Join 构造，保证跨平台一致。
+	root := filepath.Join(string(os.PathSeparator), "root", ".dvm")
+	// 构造当前平台真实绝对路径用于透传测试。
+	absPath := filepath.Join(string(os.PathSeparator), "abs", "path")
+	if runtime.GOOS == "windows" {
+		// Windows 绝对路径需要盘符前缀。
+		absPath = "C:" + absPath
+	}
+	tests := []struct {
+		name     string
+		root     string
+		relative string
+		want     string
+	}{
+		{"simple", root, "runtimes", filepath.Join(root, "runtimes")},
+		{"absolute_passthrough", root, absPath, absPath},
+		{"dot_relative", root, "." + string(os.PathSeparator) + "cache", filepath.Join(root, "cache")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveRelativePath(tt.root, tt.relative)
+			if got != tt.want {
+				t.Errorf("ResolveRelativePath(%q,%q) = %q, want %q", tt.root, tt.relative, got, tt.want)
+			}
+		})
+	}
+}

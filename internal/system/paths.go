@@ -1,0 +1,50 @@
+package system
+
+import (
+	"path/filepath"
+)
+
+// DvmPaths 包含 DVM 工作目录的全部绝对路径。
+// 所有路径均通过 filepath.Join 拼接，跨平台一致。
+type DvmPaths struct {
+	Root       string // ~/.dvm
+	Runtimes   string // ~/.dvm/runtimes
+	Shims      string // ~/.dvm/shims
+	Cache      string // ~/.dvm/cache
+	ConfigFile string // ~/.dvm/config.toml
+}
+
+// PathsResolver 解析 DVM 工作目录路径。
+type PathsResolver interface {
+	// Paths 返回当前用户对应的 DVM 路径集合。
+	Paths() (DvmPaths, error)
+}
+
+// homePathsResolver 基于 HomeResolver 计算路径。
+type homePathsResolver struct {
+	home HomeResolver
+}
+
+// NewPathsResolver 基于 HomeResolver 创建路径解析器。
+// 依赖注入：可在测试中传入 fake HomeResolver。
+func NewPathsResolver(home HomeResolver) PathsResolver {
+	return &homePathsResolver{home: home}
+}
+
+// Paths 计算并返回 DvmPaths。
+// 子目录名 "runtimes"/"shims"/"cache" 是固定的相对名称，
+// 不构成硬编码版本号或下载地址，符合 DVM 规则 7/8。
+func (r *homePathsResolver) Paths() (DvmPaths, error) {
+	h, err := r.home.HomeDir()
+	if err != nil {
+		return DvmPaths{}, err
+	}
+	root := filepath.Join(h, ".dvm")
+	return DvmPaths{
+		Root:       root,
+		Runtimes:   filepath.Join(root, "runtimes"),
+		Shims:      filepath.Join(root, "shims"),
+		Cache:      filepath.Join(root, "cache"),
+		ConfigFile: filepath.Join(root, "config.toml"),
+	}, nil
+}
