@@ -18,6 +18,10 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Paths.Cache != "cache" {
 		t.Errorf("DefaultConfig().Paths.Cache = %q, want %q", cfg.Paths.Cache, "cache")
 	}
+	// 规则 8：DefaultConfig 中 Registry.URL 必须为空。
+	if cfg.Registry.URL != "" {
+		t.Errorf("DefaultConfig().Registry.URL = %q, want empty (规则 8)", cfg.Registry.URL)
+	}
 }
 
 func TestViperLoader_SaveAndLoad(t *testing.T) {
@@ -53,6 +57,32 @@ func TestViperLoader_SaveAndLoad(t *testing.T) {
 	}
 	if loaded.Paths.Cache != cfg.Paths.Cache {
 		t.Errorf("Loaded.Cache = %q, want %q", loaded.Paths.Cache, cfg.Paths.Cache)
+	}
+	// DefaultConfig 中 URL 为空，加载后应保持为空。
+	if loaded.Registry.URL != "" {
+		t.Errorf("Loaded.Registry.URL = %q, want empty", loaded.Registry.URL)
+	}
+}
+
+func TestViperLoader_RegistryURLRoundtrip(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "config.toml")
+
+	loader := NewLoader()
+	// 显式设置 registry URL（规则 8：URL 来自配置，非代码常量）。
+	cfg := &Config{
+		Paths: PathsConfig{Runtimes: "runtimes", Shims: "shims", Cache: "cache"},
+		Registry: RegistryConfig{URL: "https://example.org/manifest.toml"},
+	}
+	if err := loader.Save(cfgFile, cfg); err != nil {
+		t.Fatalf("Save() 失败: %v", err)
+	}
+	loaded, err := loader.Load(cfgFile)
+	if err != nil {
+		t.Fatalf("Load() 失败: %v", err)
+	}
+	if loaded.Registry.URL != cfg.Registry.URL {
+		t.Errorf("Loaded.Registry.URL = %q, want %q", loaded.Registry.URL, cfg.Registry.URL)
 	}
 }
 

@@ -1,0 +1,98 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"gitee.com/zhoushouyi/dvm/internal/config"
+	"gitee.com/zhoushouyi/dvm/internal/downloader"
+	"gitee.com/zhoushouyi/dvm/internal/extractor"
+	"gitee.com/zhoushouyi/dvm/internal/installer"
+	"gitee.com/zhoushouyi/dvm/internal/registry"
+	"gitee.com/zhoushouyi/dvm/internal/runtime"
+	"gitee.com/zhoushouyi/dvm/internal/shim"
+	"gitee.com/zhoushouyi/dvm/internal/system"
+)
+
+// installCmd 实现 `dvm install tool@version`。
+//
+// 流程：
+//  1. 解析 tool@version 规格
+//  2. 读 config.toml 获取 registry endpoint URL（规则 8：URL 来自配置，非代码）
+//  3. 组装依赖：registry.Client → downloader → extractor factory → installer
+//  4. 调用 installer.Install，输出阶段性文本状态行
+//
+// 不实现下载源硬编码；registry URL 为空时返回明确错误。
+var installCmd = &cobra.Command{
+	Use:   "install tool@version",
+	Short: "从 registry 下载并安装运行时",
+	Long: `从配置的 registry endpoint 下载并安装指定运行时版本。
+
+例如：
+  dvm install jdk@21
+
+registry endpoint 必须先通过 "dvm registry set <url>" 配置（规则 8：下载地址不硬编码）。`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		spec := args[0]
+		selector := runtime.NewSelector()
+		tool, version, err := selector.Parse(spec)
+		if err != nil {
+			return fmt.Errorf("解析版本规格失败: %w", err)
+		}
+
+		paths := system.NewPathsResolver(system.NewOSHomeResolver())
+		p, err := paths.Paths()
+		if err != nil {
+			return fmt.Errorf("解析路径失败: %w", err)
+		}
+
+		// 读 config.toml 获取 registry URL（规则 8 合规：URL 来自配置）。
+		loader := config.NewLoader()
+		cfg, err := loader.Load(p.ConfigFile)
+		if err != nil {
+			return fmt.Errorf("加载配置失败: %w", err)
+		}
+		if cfg.Registry.URL == "" {
+			return fmt.Errorf("registry endpoint 未配置，请先运行: dvm registry set <url>")
+		}
+
+		// 组装依赖（生产实现）。
+		fetcher := newStdHTTPFetcher()
+		regClient := registry.NewClient(cfg.Registry.URL, fetcher)
+		dl := downloader.NewDownloader(downloader.NewHTTPClient())
+		shimMgr := shim.NewManager(p.Shims, osExecutable)
+		inst := installer.NewInstaller(
+			regClient,
+			dl,
+			extractor.NewByArchiveType,
+			paths,
+			shimMgr,
+		)
+
+		out := cmd.OutOrStdout()
+		progress := func(format string, args ...any) {
+			fmt.Fprintf(out, format+"\n", args...)
+		}
+
+		fmt.Fprintf(out, "Installing: %s@%s\n", tool, version)
+		if err := inst.Install(context.Background(), tool, version, progress); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Installed: %s@%s\n", tool, version)
+		return nil
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(installCmd)
+}
+
+// printInstallProgress 是纯函数，将进度消息写入 w。
+// 提取为函数便于单元测试。
+func printInstallProgress(w io.Writer, format string, args ...any) {
+	fmt.Fprintf(w, format+"\n", args...)
+}

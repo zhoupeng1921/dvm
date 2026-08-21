@@ -37,6 +37,9 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			Shims:    v.GetString("paths.shims"),
 			Cache:    v.GetString("paths.cache"),
 		},
+		Registry: RegistryConfig{
+			URL: v.GetString("registry.url"),
+		},
 	}, nil
 }
 
@@ -48,6 +51,7 @@ func (l *viperLoader) Save(configFile string, cfg *Config) error {
 	v.Set("paths.runtimes", cfg.Paths.Runtimes)
 	v.Set("paths.shims", cfg.Paths.Shims)
 	v.Set("paths.cache", cfg.Paths.Cache)
+	v.Set("registry.url", cfg.Registry.URL)
 
 	// viper 的 WriteConfigAs 要求父目录存在。
 	dir := filepath.Dir(configFile)

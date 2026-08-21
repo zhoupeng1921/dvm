@@ -51,25 +51,34 @@ func TestHomePathsResolver_Paths(t *testing.T) {
 				t.Fatalf("Paths() 错误: %v", err)
 			}
 			wantRoot := filepath.Join(tt.home, ".dvm")
-			wantRuntimes := filepath.Join(wantRoot, "runtimes")
-			wantShims := filepath.Join(wantRoot, "shims")
-			wantCache := filepath.Join(wantRoot, "cache")
-			wantCfg := filepath.Join(wantRoot, "config.toml")
-			if p.Root != wantRoot {
-				t.Errorf("Root = %q, want %q", p.Root, wantRoot)
-			}
-			if p.Runtimes != wantRuntimes {
-				t.Errorf("Runtimes = %q, want %q", p.Runtimes, wantRuntimes)
-			}
-			if p.Shims != wantShims {
-				t.Errorf("Shims = %q, want %q", p.Shims, wantShims)
-			}
-			if p.Cache != wantCache {
-				t.Errorf("Cache = %q, want %q", p.Cache, wantCache)
-			}
-			if p.ConfigFile != wantCfg {
-				t.Errorf("ConfigFile = %q, want %q", p.ConfigFile, wantCfg)
-			}
+		wantRuntimes := filepath.Join(wantRoot, "runtimes")
+		wantShims := filepath.Join(wantRoot, "shims")
+		wantCache := filepath.Join(wantRoot, "cache")
+		wantCfg := filepath.Join(wantRoot, "config.toml")
+		wantState := filepath.Join(wantRoot, "state.json")
+		if p.Root != wantRoot {
+			t.Errorf("Root = %q, want %q", p.Root, wantRoot)
+		}
+		if p.Runtimes != wantRuntimes {
+			t.Errorf("Runtimes = %q, want %q", p.Runtimes, wantRuntimes)
+		}
+		if p.Shims != wantShims {
+			t.Errorf("Shims = %q, want %q", p.Shims, wantShims)
+		}
+		if p.Cache != wantCache {
+			t.Errorf("Cache = %q, want %q", p.Cache, wantCache)
+		}
+		if p.ConfigFile != wantCfg {
+			t.Errorf("ConfigFile = %q, want %q", p.ConfigFile, wantCfg)
+		}
+		if p.StateFile != wantState {
+			t.Errorf("StateFile = %q, want %q", p.StateFile, wantState)
+		}
+		// RuntimePath 方法应返回 runtimes/<tool>/<version>。
+		wantRuntimePath := filepath.Join(wantRuntimes, "jdk", "21")
+		if got := p.RuntimePath("jdk", "21"); got != wantRuntimePath {
+			t.Errorf("RuntimePath(jdk,21) = %q, want %q", got, wantRuntimePath)
+		}
 			// 子目录均应位于 Root 之下。
 			if filepath.Dir(p.Runtimes) != p.Root {
 				t.Errorf("Runtimes 父目录 %q != Root %q", filepath.Dir(p.Runtimes), p.Root)
