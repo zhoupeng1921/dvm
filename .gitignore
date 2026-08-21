@@ -1,0 +1,70 @@
+# ===== 二进制与构建产物 =====
+/dvm
+/dvm.exe
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/bin/
+/dist/
+/build/
+
+# ===== Go 工具产物 =====
+# coverage
+*.cover
+coverage.txt
+coverage.html
+*.pprof
+
+# Go workspace
+go.work
+go.work.sum
+
+# vendor 目录（如不使用 vendor 模式则忽略）
+# vendor/
+
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+*.swp
+*.swo
+*~
+
+# ===== 操作系统 =====
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+# Linux
+*~
+.directory
+.Trash-*
+
+# ===== 日志与临时文件 =====
+*.log
+logs/
+tmp/
+*.tmp
+
+# ===== 环境与本地配置 =====
+.env
+.env.local
+*.local
+
+# ===== DVM 运行时本地数据（仅本地，不提交）=====
+# 测试或本地运行时产生的 runtime 数据
+.dvm/
