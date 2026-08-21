@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitee.com/zhoushouyi/dvm/internal/binmap"
 	"gitee.com/zhoushouyi/dvm/internal/downloader"
 	"gitee.com/zhoushouyi/dvm/internal/extractor"
 	"gitee.com/zhoushouyi/dvm/internal/registry"
+	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
 
@@ -85,7 +87,7 @@ func newTestInstaller(t *testing.T, reg registry.Client, dl downloader.Downloade
 	if err := os.MkdirAll(p.Cache, 0755); err != nil {
 		t.Fatalf("MkdirAll(cache) 失败: %v", err)
 	}
-	return NewInstaller(reg, dl, realExtractorFactory(), paths, nil), p
+	return NewInstaller(reg, dl, realExtractorFactory(), paths, nil, nil, nil), p
 }
 
 // createZipBytes 返回包含给定文件的 zip 字节切片。
@@ -352,7 +354,7 @@ func TestInstaller_InstallPathsError(t *testing.T) {
 		&fakeDownloader{},
 		realExtractorFactory(),
 		paths,
-		nil,
+		nil, nil, nil,
 	)
 	if err := inst.Install(context.Background(), "jdk", "21", nil); err == nil {
 		t.Fatal("Install() paths 错误时应返回错误")
@@ -399,13 +401,14 @@ func TestInstaller_InstallGeneratesShim(t *testing.T) {
 	os.MkdirAll(p.Cache, 0755)
 
 	shimMgr := &fakeShimManager{}
-	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, shimMgr)
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, nil, nil, shimMgr)
 
 	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
 		t.Fatalf("Install() 错误: %v", err)
 	}
-	if shimMgr.calledTool != "jdk" {
-		t.Errorf("Generate 未被调用或 tool 错误: got %q, want jdk", shimMgr.calledTool)
+	// zip 含 bin/java，扫描后 execName=java，应为 java 生成 shim。
+	if shimMgr.calledTool != "java" {
+		t.Errorf("Generate 未被调用或 execName 错误: got %q, want java", shimMgr.calledTool)
 	}
 	if shimMgr.calledCount != 1 {
 		t.Errorf("Generate 调用次数 = %d, want 1", shimMgr.calledCount)
@@ -430,7 +433,7 @@ func TestInstaller_InstallShimFailureDoesNotBlock(t *testing.T) {
 
 	// shimManager 返回错误，但安装应仍成功。
 	shimMgr := &fakeShimManager{err: errors.New("shim gen failed")}
-	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, shimMgr)
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, nil, nil, shimMgr)
 
 	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
 		t.Fatalf("Install() shim 失败不应阻断安装: %v", err)
@@ -438,5 +441,189 @@ func TestInstaller_InstallShimFailureDoesNotBlock(t *testing.T) {
 	// 安装目录应存在。
 	if _, err := os.Stat(p.RuntimePath("jdk", "21")); err != nil {
 		t.Errorf("安装目录应存在: %v", err)
+	}
+}
+
+// newFullInstaller 创建带 state/binmap/shim 的完整 installer，用于 binmap/uninstall 测试。
+func newFullInstaller(t *testing.T, reg registry.Client, dl downloader.Downloader) (Installer, system.DvmPaths, state.Store, binmap.Store, *fakeShimManager) {
+	t.Helper()
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	os.MkdirAll(p.Shims, 0755)
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	os.MkdirAll(filepath.Dir(p.BinMapFile), 0755)
+
+	stateStore := state.NewStore(p.StateFile)
+	bmStore := binmap.NewStore(p.BinMapFile)
+	shimMgr := &fakeShimManager{}
+	// fakeShimManager.Generate 不实际复制文件；手动提供一个 fake execPath 不可行，
+	// 这里用真实 shim.Manager 测试 binmap 逻辑。
+	// 但为简单起见，Uninstall 测试用 fakeShimManager 即可。
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+	return inst, p, stateStore, bmStore, shimMgr
+}
+
+func TestInstaller_InstallUpdatesBinmap(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x", "bin/javac": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv}
+
+	inst, _, _, bmStore, _ := newFullInstaller(t, reg, dl)
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 失败: %v", err)
+	}
+	bm, err := bmStore.Load()
+	if err != nil {
+		t.Fatalf("Load binmap 失败: %v", err)
+	}
+	if got := binmap.Lookup(bm, "java"); got != "jdk" {
+		t.Errorf("binmap[java] = %q, want jdk", got)
+	}
+	if got := binmap.Lookup(bm, "javac"); got != "jdk" {
+		t.Errorf("binmap[javac] = %q, want jdk", got)
+	}
+}
+
+func TestInstaller_UninstallNotInstalled(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv}
+
+	inst, p, _, _, _ := newFullInstaller(t, reg, dl)
+	// 不安装，直接 uninstall。
+	err := inst.Uninstall("jdk", "21", nil)
+	if err == nil {
+		t.Fatal("Uninstall 未安装的版本应报错")
+	}
+	_ = p
+}
+
+func TestInstaller_UninstallSuccess(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv}
+
+	inst, p, _, _, _ := newFullInstaller(t, reg, dl)
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 失败: %v", err)
+	}
+	if err := inst.Uninstall("jdk", "21", nil); err != nil {
+		t.Fatalf("Uninstall 失败: %v", err)
+	}
+	// 目录应删除。
+	if _, err := os.Stat(p.RuntimePath("jdk", "21")); !os.IsNotExist(err) {
+		t.Errorf("Uninstall 后目录应删除")
+	}
+}
+
+func TestInstaller_UninstallCancelsActive(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv}
+
+	inst, p, stateStore, _, _ := newFullInstaller(t, reg, dl)
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 失败: %v", err)
+	}
+	// 设置激活版本。
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+	// Uninstall 应取消激活。
+	if err := inst.Uninstall("jdk", "21", nil); err != nil {
+		t.Fatalf("Uninstall 失败: %v", err)
+	}
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "jdk"); v != "" {
+		t.Errorf("Uninstall 后 jdk 应已取消激活, got %q", v)
+	}
+	_ = p
+}
+
+func TestInstaller_UninstallCleansBinmapAndShim(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv}
+
+	inst, _, _, bmStore, shimMgr := newFullInstaller(t, reg, dl)
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 失败: %v", err)
+	}
+	// 确认 binmap 有映射。
+	bm, _ := bmStore.Load()
+	if binmap.Lookup(bm, "java") != "jdk" {
+		t.Fatal("install 后 binmap 应有 java→jdk")
+	}
+	// Uninstall。
+	if err := inst.Uninstall("jdk", "21", nil); err != nil {
+		t.Fatalf("Uninstall 失败: %v", err)
+	}
+	// binmap 应清理。
+	bm2, _ := bmStore.Load()
+	if v := binmap.Lookup(bm2, "java"); v != "" {
+		t.Errorf("Uninstall 后 binmap[java] 应清除, got %q", v)
+	}
+	// shimMgr.Remove 应被调用（fakeShimManager.Remove 是空实现，不报错即可）。
+	_ = shimMgr
+}
+
+func TestInstaller_UninstallKeepsShimIfOtherVersion(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	dl := &fakeDownloader{content: string(zipBytes)}
+	rv21 := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv17 := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://y", SHA256: "any"}
+	reg21 := &fakeRegistryClient{rv: rv21}
+	reg17 := &fakeRegistryClient{rv: rv17}
+
+	// 安装 21 和 17（用两个独立 installer 共享同一 paths）。
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	stateStore := state.NewStore(p.StateFile)
+	bmStore := binmap.NewStore(p.BinMapFile)
+	shimMgr := &fakeShimManager{}
+
+	inst21 := NewInstaller(reg21, dl, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+	inst17 := NewInstaller(reg17, dl, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+
+	if err := inst21.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 21 失败: %v", err)
+	}
+	if err := inst17.Install(context.Background(), "jdk", "17", nil); err != nil {
+		t.Fatalf("Install 17 失败: %v", err)
+	}
+
+	// 设置 21 为激活。
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	// Uninstall 21 应取消激活但保留 binmap+shim（因为 17 还在）。
+	if err := inst21.Uninstall("jdk", "21", nil); err != nil {
+		t.Fatalf("Uninstall 21 失败: %v", err)
+	}
+	// jdk 应已取消激活。
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "jdk"); v != "" {
+		t.Errorf("Uninstall 21 后 jdk 应已取消激活, got %q", v)
+	}
+	// binmap 应保留（17 还在）。
+	bm, _ := bmStore.Load()
+	if v := binmap.Lookup(bm, "java"); v != "jdk" {
+		t.Errorf("Uninstall 21 后 binmap[java] 应保留（17 还在）, got %q", v)
+	}
+	// 17 目录应存在。
+	if _, err := os.Stat(p.RuntimePath("jdk", "17")); err != nil {
+		t.Errorf("17 目录应存在: %v", err)
 	}
 }

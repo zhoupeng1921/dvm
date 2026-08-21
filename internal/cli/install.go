@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"gitee.com/zhoushouyi/dvm/internal/binmap"
 	"gitee.com/zhoushouyi/dvm/internal/config"
 	"gitee.com/zhoushouyi/dvm/internal/downloader"
 	"gitee.com/zhoushouyi/dvm/internal/extractor"
@@ -14,6 +15,7 @@ import (
 	"gitee.com/zhoushouyi/dvm/internal/registry"
 	"gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/shim"
+	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
 
@@ -64,12 +66,16 @@ registry endpoint 必须先通过 "dvm registry set <url>" 配置（规则 8：�
 		fetcher := newStdHTTPFetcher()
 		regClient := registry.NewClient(cfg.Registry.URL, fetcher)
 		dl := downloader.NewDownloader(downloader.NewHTTPClient())
+		stateStore := state.NewStore(p.StateFile)
+		binmapStore := binmap.NewStore(p.BinMapFile)
 		shimMgr := shim.NewManager(p.Shims, osExecutable)
 		inst := installer.NewInstaller(
 			regClient,
 			dl,
 			extractor.NewByArchiveType,
 			paths,
+			stateStore,
+			binmapStore,
 			shimMgr,
 		)
 

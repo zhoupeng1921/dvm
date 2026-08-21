@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gitee.com/zhoushouyi/dvm/internal/binmap"
 	"gitee.com/zhoushouyi/dvm/internal/cli"
 	"gitee.com/zhoushouyi/dvm/internal/shim"
 	"gitee.com/zhoushouyi/dvm/internal/state"
@@ -45,7 +46,8 @@ func runShim(progName string) {
 		os.Exit(1)
 	}
 	store := state.NewStore(p.StateFile)
-	router := shim.NewRouter(paths, store, nil)
+	binmapStore := binmap.NewStore(p.BinMapFile)
+	router := shim.NewRouter(paths, store, binmapStore, nil)
 	code, err := router.Route(progName, os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dvm: %v\n", err)

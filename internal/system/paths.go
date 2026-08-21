@@ -13,10 +13,12 @@ type DvmPaths struct {
 	Cache      string // ~/.dvm/cache
 	ConfigFile string // ~/.dvm/config.toml
 	StateFile  string // ~/.dvm/state.json
+	BinMapFile string // ~/.dvm/binmap.json (可执行文件→tool 映射)
 }
 
 // RuntimePath 返回指定工具与版本对应的安装目录绝对路径。
 // 调用方负责确保 tool/version 不含路径分隔符等危险字符。
+// 路径通过 filepath.Join 拼接，跨平台一致（规则 5）。
 func (p DvmPaths) RuntimePath(tool, version string) string {
 	return filepath.Join(p.Runtimes, tool, version)
 }
@@ -54,5 +56,6 @@ func (r *homePathsResolver) Paths() (DvmPaths, error) {
 		Cache:      filepath.Join(root, "cache"),
 		ConfigFile: filepath.Join(root, "config.toml"),
 		StateFile:  filepath.Join(root, "state.json"),
+		BinMapFile: filepath.Join(root, "binmap.json"),
 	}, nil
 }

@@ -56,6 +56,7 @@ func TestHomePathsResolver_Paths(t *testing.T) {
 		wantCache := filepath.Join(wantRoot, "cache")
 		wantCfg := filepath.Join(wantRoot, "config.toml")
 		wantState := filepath.Join(wantRoot, "state.json")
+		wantBinMap := filepath.Join(wantRoot, "binmap.json")
 		if p.Root != wantRoot {
 			t.Errorf("Root = %q, want %q", p.Root, wantRoot)
 		}
@@ -73,6 +74,9 @@ func TestHomePathsResolver_Paths(t *testing.T) {
 		}
 		if p.StateFile != wantState {
 			t.Errorf("StateFile = %q, want %q", p.StateFile, wantState)
+		}
+		if p.BinMapFile != wantBinMap {
+			t.Errorf("BinMapFile = %q, want %q", p.BinMapFile, wantBinMap)
 		}
 		// RuntimePath 方法应返回 runtimes/<tool>/<version>。
 		wantRuntimePath := filepath.Join(wantRuntimes, "jdk", "21")

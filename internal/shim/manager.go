@@ -21,13 +21,13 @@ import (
 // Manager 负责 shim 文件的生成与维护。
 // 接口优先设计，便于测试注入 fake。
 type Manager interface {
-	// Generate 为指定 tool 创建 shim（复制可执行源到 shims/<tool>[.exe]）。
+	// Generate 为指定可执行文件名创建 shim（复制可执行源到 shims/<execName>[.exe]）。
 	// 幂等：已存在则覆盖。
-	Generate(tool string) error
-	// List 返回已生成 shim 的 tool 名列表（按字母序）。
+	Generate(execName string) error
+	// List 返回已生成 shim 的可执行文件名列表（按字母序）。
 	List() ([]string, error)
-	// Remove 删除指定 tool 的 shim。不存在不视为错误。
-	Remove(tool string) error
+	// Remove 删除指定可执行文件的 shim。不存在不视为错误。
+	Remove(execName string) error
 }
 
 // ExecPathFunc 返回作为 shim 复制源的可执行文件路径。
@@ -36,8 +36,8 @@ type ExecPathFunc func() (string, error)
 
 // defaultManager 是 Manager 的默认实现。
 type defaultManager struct {
-	shimsDir  string
-	execPath  ExecPathFunc
+	shimsDir string
+	execPath ExecPathFunc
 }
 
 // NewManager 创建 Manager。
@@ -47,13 +47,13 @@ func NewManager(shimsDir string, execPath ExecPathFunc) Manager {
 	return &defaultManager{shimsDir: shimsDir, execPath: execPath}
 }
 
-// Generate 复制可执行源到 shims/<tool>[.exe]，权限 0755（Unix 可执行位）。
-func (m *defaultManager) Generate(tool string) error {
-	if tool == "" {
-		return fmt.Errorf("tool 不能为空")
+// Generate 复制可执行源到 shims/<execName>[.exe]，权限 0755（Unix 可执行位）。
+func (m *defaultManager) Generate(execName string) error {
+	if execName == "" {
+		return fmt.Errorf("execName 不能为空")
 	}
-	if containsSeparator(tool) {
-		return fmt.Errorf("tool 名不允许包含路径分隔符: %s", tool)
+	if containsSeparator(execName) {
+		return fmt.Errorf("execName 不允许包含路径分隔符: %s", execName)
 	}
 	if err := os.MkdirAll(m.shimsDir, 0755); err != nil {
 		return fmt.Errorf("创建 shims 目录失败: %w", err)
@@ -68,7 +68,7 @@ func (m *defaultManager) Generate(tool string) error {
 	}
 	defer srcFile.Close()
 
-	dst := m.shimPath(tool)
+	dst := m.shimPath(execName)
 	dstFile, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
 	if err != nil {
 		return fmt.Errorf("创建 shim 文件失败: %w", err)
@@ -80,7 +80,7 @@ func (m *defaultManager) Generate(tool string) error {
 	return nil
 }
 
-// List 返回 shims 目录下的 tool 名列表（去掉扩展名，按字母序）。
+// List 返回 shims 目录下的可执行文件名列表（去掉扩展名，按字母序）。
 func (m *defaultManager) List() ([]string, error) {
 	entries, err := os.ReadDir(m.shimsDir)
 	if err != nil {
@@ -95,26 +95,26 @@ func (m *defaultManager) List() ([]string, error) {
 			continue
 		}
 		name := e.Name()
-		// 去掉 Windows 可执行文件扩展名得到 tool 名。
-		tool := stripExeExt(name)
-		if tool == "" {
+		// 去掉 Windows 可执行文件扩展名得到可执行文件名。
+		execName := stripExeExt(name)
+		if execName == "" {
 			continue
 		}
-		result = append(result, tool)
+		result = append(result, execName)
 	}
 	sort.Strings(result)
 	return result, nil
 }
 
-// Remove 删除指定 tool 的 shim。文件不存在不视为错误。
-func (m *defaultManager) Remove(tool string) error {
-	if tool == "" {
-		return fmt.Errorf("tool 不能为空")
+// Remove 删除指定可执行文件的 shim。文件不存在不视为错误。
+func (m *defaultManager) Remove(execName string) error {
+	if execName == "" {
+		return fmt.Errorf("execName 不能为空")
 	}
-	if containsSeparator(tool) {
-		return fmt.Errorf("tool 名不允许包含路径分隔符: %s", tool)
+	if containsSeparator(execName) {
+		return fmt.Errorf("execName 不允许包含路径分隔符: %s", execName)
 	}
-	path := m.shimPath(tool)
+	path := m.shimPath(execName)
 	if err := os.Remove(path); err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -124,18 +124,18 @@ func (m *defaultManager) Remove(tool string) error {
 	return nil
 }
 
-// shimPath 返回指定 tool 的 shim 文件绝对路径。
+// shimPath 返回指定可执行文件名的 shim 文件绝对路径。
 // Windows 上加 .exe 扩展名（规则 5：跨平台路径处理）。
-func (m *defaultManager) shimPath(tool string) string {
-	name := tool
+func (m *defaultManager) shimPath(execName string) string {
+	name := execName
 	if runtime.GOOS == "windows" {
-		name = tool + ".exe"
+		name = execName + ".exe"
 	}
 	return filepath.Join(m.shimsDir, name)
 }
 
-// stripExeExt 去掉 Windows .exe 扩展名，返回 tool 名。
-// 非 .exe 文件原样返回（视为有效 tool 名）。
+// stripExeExt 去掉 Windows .exe 扩展名，返回可执行文件名。
+// 非 .exe 文件原样返回（视为有效可执行文件名）。
 func stripExeExt(name string) string {
 	if runtime.GOOS == "windows" {
 		if strings.HasSuffix(strings.ToLower(name), ".exe") {
