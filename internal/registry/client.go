@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -23,6 +26,9 @@ type Client interface {
 	// Resolve 在 manifest 中查找 tool@version 元数据。
 	// 未找到时返回错误。
 	Resolve(ctx context.Context, tool, version string) (*RuntimeVersion, error)
+	// LatestVersions 返回该 tool 在 manifest 中所有版本号列表，按"新版在前"降序排列。
+	// 若 manifest 中不存在该 tool，返回空切片（而非错误）。
+	LatestVersions(ctx context.Context, tool string) ([]string, error)
 }
 
 // httpClient 是 Client 的默认实现。
@@ -68,4 +74,70 @@ func (c *httpClient) Resolve(ctx context.Context, tool, version string) (*Runtim
 		}
 	}
 	return nil, fmt.Errorf("manifest 中未找到 %s@%s", tool, version)
+}
+
+// LatestVersions 按降序返回 tool 的所有版本。
+func (c *httpClient) LatestVersions(ctx context.Context, tool string) ([]string, error) {
+	m, err := c.Fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var versions []string
+	seen := make(map[string]struct{})
+	for _, rv := range m.Runtimes {
+		if rv.Tool != tool {
+			continue
+		}
+		if _, ok := seen[rv.Version]; ok {
+			continue
+		}
+		seen[rv.Version] = struct{}{}
+		versions = append(versions, rv.Version)
+	}
+	sort.Slice(versions, func(i, j int) bool {
+		return compareVersion(versions[i], versions[j]) > 0
+	})
+	return versions, nil
+}
+
+// compareVersion 按语义分段数值比较两个版本字符串。
+// 返回值：a > b → +1；a < b → -1；相等 → 0。
+// 比较规则：按 "." 切分段；每段优先用整数比较；段数不足的补 0。
+// 非纯数字段回退到字符串字典序比较，保证对任意字符串版本均能稳定排序。
+func compareVersion(a, b string) int {
+	aParts := strings.Split(a, ".")
+	bParts := strings.Split(b, ".")
+	n := len(aParts)
+	if len(bParts) > n {
+		n = len(bParts)
+	}
+	for i := 0; i < n; i++ {
+		var as, bs string
+		if i < len(aParts) {
+			as = aParts[i]
+		}
+		if i < len(bParts) {
+			bs = bParts[i]
+		}
+		ai, aErr := strconv.Atoi(as)
+		bi, bErr := strconv.Atoi(bs)
+		switch {
+		case aErr == nil && bErr == nil:
+			if ai != bi {
+				if ai > bi {
+					return 1
+				}
+				return -1
+			}
+		default:
+			// 任一侧非纯数字，回退字符串字典序（带空串的处理）。
+			if as != bs {
+				if as > bs {
+					return 1
+				}
+				return -1
+			}
+		}
+	}
+	return 0
 }

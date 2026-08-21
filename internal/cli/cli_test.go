@@ -2,11 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"gitee.com/zhoushouyi/dvm/internal/installer"
 	"gitee.com/zhoushouyi/dvm/internal/runtime"
 )
 
@@ -48,7 +51,7 @@ func TestVersionCmd_PrintsVersion(t *testing.T) {
 }
 
 func TestRootCmd_HasAllSubcommands(t *testing.T) {
-	cases := []string{"version", "init", "doctor", "list", "use", "current", "install", "uninstall", "registry", "shim", "env"}
+	cases := []string{"version", "init", "doctor", "list", "use", "current", "install", "uninstall", "registry", "shim", "env", "update"}
 	for _, use := range cases {
 		if findCmd(use) == nil {
 			t.Errorf("root 缺少子命令: %s", use)
@@ -217,3 +220,214 @@ func TestPrintRuntimes_SingleVersionNoMiddleBranch(t *testing.T) {
 		t.Errorf("单版本应有 └──21, 输出: %q", got)
 	}
 }
+
+func TestUpdateCmd_HasForceFlag(t *testing.T) {
+	uc := findCmd("update")
+	if uc == nil {
+		t.Fatal("未找到 update 命令")
+	}
+	ff := uc.Flags().Lookup("force")
+	if ff == nil {
+		t.Fatal("update 命令应有 --force flag")
+	}
+	if sf := uc.Flags().ShorthandLookup("f"); sf == nil {
+		t.Error("update --force 应有短名称 -f")
+	}
+	cf := uc.Flags().Lookup("check")
+	if cf == nil {
+		t.Fatal("update 命令应有 --check flag")
+	}
+	if sf := uc.Flags().ShorthandLookup("c"); sf == nil {
+		t.Error("update --check 应有短名称 -c")
+	}
+}
+
+// TestUpdateCheck_ExitCodeSentinel 验证：
+// 1) ErrHasUpgrades 哨兵可被 errors.Is 匹配，空 Error 消息不打印到 stderr；
+// 2) 模拟 runUpdateCheck 的返回逻辑：有可升级项时应当返回 ErrHasUpgrades 哨兵（exitcode=1），
+//    全部最新时返回 nil（exitcode=0）。
+func TestUpdateCheck_ExitCodeSentinel(t *testing.T) {
+	if ErrHasUpgrades == nil {
+		t.Fatal("ErrHasUpgrades 哨兵未定义")
+	}
+	if errors.Is(fmt.Errorf("wrapped: %w", ErrHasUpgrades), ErrHasUpgrades) != true {
+		t.Error("ErrHasUpgrades 应能被 errors.Is 匹配（支持包装）")
+	}
+	if ErrHasUpgrades.Error() != "" {
+		t.Errorf("ErrHasUpgrades.Error() 应为空串（被 Execute 吞掉不打印）, got %q", ErrHasUpgrades.Error())
+	}
+
+	// 模拟 runUpdateCheck 的两种返回分支：rows == 0 → nil，rows > 0 → ErrHasUpgrades。
+	if got := simulateRunUpdateCheckReturn(0); got != nil {
+		t.Errorf("0 行可升级应返回 nil, got=%v", got)
+	}
+	if got := simulateRunUpdateCheckReturn(2); !errors.Is(got, ErrHasUpgrades) {
+		t.Errorf("N 行可升级应返回 ErrHasUpgrades 哨兵, got=%v", got)
+	}
+}
+
+// simulateRunUpdateCheckReturn 复刻 runUpdateCheck 底部的 rows 数量 → 返回 err 逻辑，用于退出码分支断言。
+func simulateRunUpdateCheckReturn(rows int) error {
+	if rows == 0 {
+		return nil
+	}
+	return ErrHasUpgrades
+}
+
+// -----------------------------------------------------------------------
+// Phase 6: clean + prune 命令注册/参数/哨兵断言
+// -----------------------------------------------------------------------
+
+func TestRootCmd_HasCleanPrune(t *testing.T) {
+	for _, use := range []string{"clean", "prune"} {
+		if findCmd(use) == nil {
+			t.Errorf("root 缺少子命令: %s", use)
+		}
+	}
+}
+
+func TestCleanCmd_HasSubcommandsAndForce(t *testing.T) {
+	cc := findCmd("clean")
+	if cc == nil {
+		t.Fatal("未找到 clean 命令组")
+	}
+	for _, sub := range []string{"cache", "shims", "binmap", "all"} {
+		s := findCmdIn(cc, sub)
+		if s == nil {
+			t.Fatalf("clean 缺少子命令: %s", sub)
+		}
+		if ff := s.Flags().Lookup("force"); ff == nil {
+			t.Errorf("clean %s 应有 --force flag", sub)
+		}
+		if sf := s.Flags().ShorthandLookup("f"); sf == nil {
+			t.Errorf("clean %s --force 应有短名 -f", sub)
+		}
+	}
+}
+
+func TestCleanCmd_NothingCleanedSentinel(t *testing.T) {
+	if ErrNothingCleaned == nil {
+		t.Fatal("ErrNothingCleaned 哨兵未定义")
+	}
+	if ErrNothingCleaned.Error() != "" {
+		t.Errorf("ErrNothingCleaned.Error() 应为空串（不被 Execute 打印）, got=%q", ErrNothingCleaned.Error())
+	}
+}
+
+// TestCleanCache_DryRun_NoArgs 保证 `dvm clean cache` 能执行（无 force 应是 dry-run）。
+// 用 t.Setenv 临时设置 HOME/USERPROFILE 到 t.TempDir 隔离，不修改真实环境。
+func TestCleanCache_DryRun_NoArgs(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	var buf bytes.Buffer
+	cmd, _, err := rootCmd.Find([]string{"clean", "cache"})
+	if err != nil {
+		t.Fatalf("Find clean cache 错误: %v", err)
+	}
+	cmd.SetOut(&buf)
+	// RunE 不接受 nil args；这里用空切片。即使 cache/ 下没文件，报告也应含 DRY-RUN + (nothing to do)。
+	_ = cmd.RunE(cmd, []string{})
+	got := buf.String()
+	if !strings.Contains(got, "DRY-RUN") {
+		t.Errorf("dry-run 应包含 'DRY-RUN', got=%q", got)
+	}
+	if strings.Contains(got, "APPLIED") {
+		t.Errorf("dry-run 不应包含 APPLIED, got=%q", got)
+	}
+}
+
+func TestPruneCmd_Flags(t *testing.T) {
+	pc := findCmd("prune")
+	if pc == nil {
+		t.Fatal("未找到 prune 命令")
+	}
+	want := []struct {
+		name  string
+		short string
+	}{
+		{"all", "a"},
+		{"keep", "k"},
+		{"force", "f"},
+	}
+	for _, w := range want {
+		f := pc.Flags().Lookup(w.name)
+		if f == nil {
+			t.Errorf("prune 应有 --%s", w.name)
+			continue
+		}
+		if pc.Flags().ShorthandLookup(w.short) == nil {
+			t.Errorf("prune --%s 应有短名 -%s", w.name, w.short)
+		}
+	}
+}
+
+// TestPruneCmd_ArgsValidation 断言 Args 分支。
+func TestPruneCmd_ArgsValidation(t *testing.T) {
+	pc := findCmd("prune")
+	if pc == nil {
+		t.Fatal("未找到 prune")
+	}
+	pc.SetArgs([]string{})
+	// 模拟 args=[] 且 all=false：应报错"必须 --all"
+	_ = pc.ParseFlags(nil)
+	allFlag := pc.Flags().Lookup("all")
+	allFlag.Value.Set("false")
+	if err := pc.Args(pc, []string{}); err == nil {
+		t.Error("无参且 --all=false 应返回参数错误")
+	}
+	// 模拟同时给 <tool> + --all：冲突。
+	allFlag.Value.Set("true")
+	if err := pc.Args(pc, []string{"jdk"}); err == nil {
+		t.Error("同时指定 tool 与 --all 应报错冲突")
+	}
+	// 2+ 参数：报错。
+	allFlag.Value.Set("false")
+	if err := pc.Args(pc, []string{"jdk", "python"}); err == nil {
+		t.Error("2+ 参数应报错")
+	}
+	// 仅 <tool>：合法。
+	if err := pc.Args(pc, []string{"jdk"}); err != nil {
+		t.Errorf("仅 <tool> 应合法, err=%v", err)
+	}
+	// --all：合法。
+	allFlag.Value.Set("true")
+	if err := pc.Args(pc, []string{}); err != nil {
+		t.Errorf("仅 --all 应合法, err=%v", err)
+	}
+}
+
+// TestPrune_RenderPlan_Smoke 直接对 renderPrunePlan 做 smoke：输出含 removed + kept + applied mode。
+func TestPrune_RenderPlan_Smoke(t *testing.T) {
+	plan := &installer.PrunePlan{
+		Removed: []installer.PruneVersion{
+			{Tool: "jdk", Version: "11"},
+		},
+		Kept: []installer.PruneVersion{
+			{Tool: "jdk", Version: "17", Reason: "kept-latest"},
+			{Tool: "jdk", Version: "21", Reason: "active protected"},
+		},
+	}
+	var buf bytes.Buffer
+	renderPrunePlan(&buf, plan, true)
+	got := buf.String()
+	for _, w := range []string{"APPLIED", "REMOVED", "jdk@11", "KEPT", "active protected", "kept-latest", "Summary: removed=1  kept=2"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("报告应包含 %q, 输出: %q", w, got)
+		}
+	}
+}
+
+// TestVersionLess_Smoke 基本的版本排序烟测。
+func TestVersionLess_Smoke(t *testing.T) {
+	if !versionLess("11", "17") {
+		t.Error("11 < 17 应成立")
+	}
+	if !versionLess("2.9", "2.10") {
+		t.Error("2.9 < 2.10 应成立（数字序）")
+	}
+	if versionLess("21", "11") {
+		t.Error("21 < 11 不应成立")
+	}
+}
+

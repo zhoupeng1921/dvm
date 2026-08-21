@@ -1,4 +1,4 @@
-package installer
+﻿package installer
 
 import (
 	"archive/tar"
@@ -10,12 +10,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"gitee.com/zhoushouyi/dvm/internal/binmap"
 	"gitee.com/zhoushouyi/dvm/internal/downloader"
 	"gitee.com/zhoushouyi/dvm/internal/extractor"
 	"gitee.com/zhoushouyi/dvm/internal/registry"
+	runtimelib "gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
@@ -33,6 +36,9 @@ func (f *fakeHomeResolver) HomeDir() (string, error) {
 type fakeRegistryClient struct {
 	rv  *registry.RuntimeVersion
 	err error
+	// LatestVersions 预设返回值（供 Update 使用）。
+	latestVersions map[string][]string
+	latestErr      error
 }
 
 func (f *fakeRegistryClient) Fetch(ctx context.Context) (*registry.Manifest, error) {
@@ -46,6 +52,12 @@ func (f *fakeRegistryClient) Resolve(ctx context.Context, tool, version string) 
 		return nil, errors.New("not found")
 	}
 	return f.rv, nil
+}
+func (f *fakeRegistryClient) LatestVersions(ctx context.Context, tool string) ([]string, error) {
+	if f.latestErr != nil {
+		return nil, f.latestErr
+	}
+	return f.latestVersions[tool], nil
 }
 
 // fakeDownloader 实现 downloader.Downloader，写入预设内容到 dest。
@@ -625,5 +637,738 @@ func TestInstaller_UninstallKeepsShimIfOtherVersion(t *testing.T) {
 	// 17 目录应存在。
 	if _, err := os.Stat(p.RuntimePath("jdk", "17")); err != nil {
 		t.Errorf("17 目录应存在: %v", err)
+	}
+}
+
+// -------------------------------------------------------------------
+// Update 相关测试（Phase 5）
+// -------------------------------------------------------------------
+
+// makeUpdateInstaller 创建带完整依赖（含 state/binmap/shim/registry latestVersions）的 installer。
+// zipContent: 预置给 downloader 的 zip 字节。
+// latestVersions: registry.LatestVersions 返回值。例如 {"jdk":["21","17"]}。
+// rv: registry.Resolve 返回目标版本的元数据（Archive=zip）。
+func makeUpdateInstaller(t *testing.T, zipBytes []byte, latestVersions map[string][]string, rv *registry.RuntimeVersion, stateStore state.Store) (Installer, system.DvmPaths, binmap.Store, *fakeShimManager) {
+	t.Helper()
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	os.MkdirAll(p.Shims, 0755)
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	os.MkdirAll(filepath.Dir(p.BinMapFile), 0755)
+
+	reg := &fakeRegistryClient{rv: rv, latestVersions: latestVersions}
+	dl := &fakeDownloader{content: string(zipBytes)}
+	if stateStore == nil {
+		stateStore = state.NewStore(p.StateFile)
+	}
+	bmStore := binmap.NewStore(p.BinMapFile)
+	shimMgr := &fakeShimManager{}
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+	return inst, p, bmStore, shimMgr
+}
+
+func TestUpdate_UpgradeToLatestFrom17(t *testing.T) {
+	// 先安装 jdk@17（手动 mkdir 模拟已安装旧版本），再 update jdk → 装 21 并切激活。
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "java-code-21"})
+	latest := map[string][]string{"jdk": {"21", "17"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// 预置旧版本 17 目录（不经过 installer 安装，避免触发 registry.Resolve 需要）。
+	os.MkdirAll(p.RuntimePath("jdk", "17"), 0755)
+	os.WriteFile(filepath.Join(p.RuntimePath("jdk", "17"), "bin"), []byte("placeholder"), 0644)
+	// 激活 17。
+	stateStore := state.NewStore(p.StateFile)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "17"))
+
+	installed, err := inst.Update(context.Background(), "jdk", false, nil)
+	if err != nil {
+		t.Fatalf("Update(jdk) 错误: %v", err)
+	}
+	if installed != "21" {
+		t.Errorf("installedVersion = %q, want 21", installed)
+	}
+	// 新版本目录存在。
+	if _, err := os.Stat(p.RuntimePath("jdk", "21")); err != nil {
+		t.Errorf("jdk/21 目录应存在: %v", err)
+	}
+	// 旧版本目录仍在（非删除模式）。
+	if _, err := os.Stat(p.RuntimePath("jdk", "17")); err != nil {
+		t.Errorf("jdk/17 旧目录应保留: %v", err)
+	}
+	// 激活应切换为 21。
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "jdk"); v != "21" {
+		t.Errorf("激活版本应为 21, got %q", v)
+	}
+}
+
+func TestUpdate_AlreadyLatest(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "21"})
+	latest := map[string][]string{"jdk": {"21"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// 先装 21。
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 21 失败: %v", err)
+	}
+	// Update 应 skip，不报错。
+	installed, err := inst.Update(context.Background(), "jdk", false, nil)
+	if err != nil {
+		t.Fatalf("Update(已最新) 不应报错, got %v", err)
+	}
+	if installed != "21" {
+		t.Errorf("installedVersion = %q, want 21（已是最新仍返回版号）", installed)
+	}
+	_ = p
+}
+
+func TestUpdate_ToSpecificVersion(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/python": "x"})
+	latest := map[string][]string{"python": {"3.13", "3.12"}}
+	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// update 到指定 3.13（spec 带 @version）。
+	got, err := inst.Update(context.Background(), "python@3.13", false, nil)
+	if err != nil {
+		t.Fatalf("Update(python@3.13) 错误: %v", err)
+	}
+	if got != "3.13" {
+		t.Errorf("got installedVersion=%q, want 3.13", got)
+	}
+	if _, err := os.Stat(p.RuntimePath("python", "3.13")); err != nil {
+		t.Errorf("python/3.13 目录应存在: %v", err)
+	}
+}
+
+func TestUpdate_ForceReinstall(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "fresh-copy"})
+	latest := map[string][]string{"jdk": {"21"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// 先安装。
+	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("Install 21 错误: %v", err)
+	}
+	// 在目录中放一个标记文件，验证 force 时会先删再装。
+	marker := filepath.Join(p.RuntimePath("jdk", "21"), "MARKER.TXT")
+	os.WriteFile(marker, []byte("old"), 0644)
+	// 非 force 直接跳过，marker 保留。
+	if _, err := inst.Update(context.Background(), "jdk@21", false, nil); err != nil {
+		t.Fatalf("Update no-force 不应报错: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("非 force 时 marker 应保留")
+	}
+	// force 时应重新安装：目录先卸载 → marker 删除 → 重新解压。
+	if _, err := inst.Update(context.Background(), "jdk@21", true, nil); err != nil {
+		t.Fatalf("Update force 错误: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("force 后 MARKER.TXT 应已删除（目录被 Uninstall+Install 重建）")
+	}
+}
+
+func TestUpdate_Downgrade(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	latest := map[string][]string{"jdk": {"21", "17"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// 先装 21。
+	os.MkdirAll(p.RuntimePath("jdk", "21"), 0755)
+	// 激活 21。
+	stateStore := state.NewStore(p.StateFile)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	// 显式指定 @17 → 降级。
+	got, err := inst.Update(context.Background(), "jdk@17", false, nil)
+	if err != nil {
+		t.Fatalf("Update(jdk@17 downgrade) 错误: %v", err)
+	}
+	if got != "17" {
+		t.Errorf("got=%q, want 17", got)
+	}
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "jdk"); v != "17" {
+		t.Errorf("降级后激活应为 17, got %q", v)
+	}
+}
+
+func TestUpdate_ToolNotInRegistry(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
+	latest := map[string][]string{} // jdk 不在 latestVersions
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, _, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+
+	_, err := inst.Update(context.Background(), "jdk", false, nil)
+	if err == nil {
+		t.Fatal("Update(registry 无此 tool) 应返回错误")
+	}
+}
+
+func TestUpdate_FailInstallPreservesOld(t *testing.T) {
+	// 正常的 latest + Resolve 返回 jdk@21 元数据，但 downloader 注入错误。
+	latest := map[string][]string{"jdk": {"21", "17"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	reg := &fakeRegistryClient{rv: rv, latestVersions: latest}
+	dl := &fakeDownloader{err: errors.New("server 500")}
+
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	os.MkdirAll(p.RuntimePath("jdk", "17"), 0755) // 预置 17
+
+	stateStore := state.NewStore(p.StateFile)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "17"))
+
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, stateStore, nil, nil)
+	_, err := inst.Update(context.Background(), "jdk", false, nil)
+	if err == nil {
+		t.Fatal("Update download 失败应返回错误")
+	}
+	// 旧目录 17 必须保留。
+	if _, err := os.Stat(p.RuntimePath("jdk", "17")); err != nil {
+		t.Errorf("Update 失败后旧版本 17 目录应保留: %v", err)
+	}
+	// 激活不变（仍为 17）。
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "jdk"); v != "17" {
+		t.Errorf("失败后激活仍应为 17, got %q", v)
+	}
+}
+
+func TestUpdate_ForceFailRollback(t *testing.T) {
+	// --force 模式：卸载 21 → 安装 21（中途失败）。结果：21 目录不应存在（Uninstall 已删，Install 已回滚）。
+	latest := map[string][]string{"jdk": {"21"}}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	// 先正常装 21，再构造一个会失败的 installer 用于 force。
+	reg := &fakeRegistryClient{rv: rv, latestVersions: latest}
+	dlOK := &fakeDownloader{content: string(createZipBytes(t, map[string]string{"bin/java": "x"}))}
+	dlFail := &fakeDownloader{err: errors.New("boom")}
+
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	stateStore := state.NewStore(p.StateFile)
+	bmStore := binmap.NewStore(p.BinMapFile)
+	shimMgr := &fakeShimManager{}
+
+	instOK := NewInstaller(reg, dlOK, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+	if err := instOK.Install(context.Background(), "jdk", "21", nil); err != nil {
+		t.Fatalf("预安装 21 失败: %v", err)
+	}
+	// 激活 21。
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	// 用 fail 的 downloader 构造新 installer 执行 force。
+	instFail := NewInstaller(reg, dlFail, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
+	_, err := instFail.Update(context.Background(), "jdk@21", true, nil)
+	if err == nil {
+		t.Fatal("force update 安装失败应返回错误")
+	}
+	if _, err := os.Stat(p.RuntimePath("jdk", "21")); !os.IsNotExist(err) {
+		t.Errorf("force 失败后 jdk/21 目录应已被清理, 实际 err=%v", err)
+	}
+}
+
+func TestUpdate_NotPreviouslyActive(t *testing.T) {
+	zipBytes := createZipBytes(t, map[string]string{"bin/python": "x"})
+	latest := map[string][]string{"python": {"3.13", "3.12"}}
+	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: "any"}
+	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
+	// 安装旧的 3.12 但不激活。
+	os.MkdirAll(p.RuntimePath("python", "3.12"), 0755)
+	stateStore := state.NewStore(p.StateFile)
+	// 确认 state 无 python 激活。
+	st, _ := stateStore.Load()
+	if v := state.GetActive(st, "python"); v != "" {
+		t.Fatalf("初始 python 激活应为空, got %q", v)
+	}
+
+	got, err := inst.Update(context.Background(), "python", false, nil)
+	if err != nil {
+		t.Fatalf("Update 错误: %v", err)
+	}
+	if got != "3.13" {
+		t.Errorf("got=%q, want 3.13", got)
+	}
+	// 更新后 python 仍不应被激活（保持"未激活"）。
+	st2, _ := stateStore.Load()
+	if v := state.GetActive(st2, "python"); v != "" {
+		t.Errorf("原未激活，升级后仍应未激活, got %q", v)
+	}
+}
+
+func TestUpdate_InvalidSpec(t *testing.T) {
+	inst, _, _, _ := makeUpdateInstaller(t, nil, nil, nil, nil)
+	// spec 不合法：无 tool 或版本为空。
+	cases := []string{"", "@17", "jdk@", "jdk@1@2"}
+	for _, s := range cases {
+		_, err := inst.Update(context.Background(), s, false, nil)
+		if err == nil {
+			t.Errorf("spec %q 应返回错误", s)
+		}
+	}
+}
+
+func TestUpdate_LatestErrorPropagates(t *testing.T) {
+	sentinel := errors.New("registry Latest error")
+	reg := &fakeRegistryClient{latestErr: sentinel}
+	dl := &fakeDownloader{}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(p.Runtimes, 0755)
+	os.MkdirAll(p.Cache, 0755)
+	inst := NewInstaller(reg, dl, realExtractorFactory(), paths, nil, nil, nil)
+	_, err := inst.Update(context.Background(), "jdk", false, nil)
+	if err == nil {
+		t.Fatal("LatestVersions 错误应由 Update 透传")
+	}
+}
+
+// -------------------------------------------------------------------
+// CheckUpdates 相关测试（Phase 5 --check）
+// -------------------------------------------------------------------
+
+// fakeScanner 实现 runtime.Scanner，返回预设的安装版本列表。
+type fakeScanner struct {
+	installed []runtimelib.Runtime
+	exists    map[[2]string]bool
+}
+
+func newFakeScanner(installs []runtimelib.Runtime) *fakeScanner {
+	fs := &fakeScanner{installed: installs, exists: map[[2]string]bool{}}
+	for _, r := range installs {
+		fs.exists[[2]string{r.Tool, r.Version}] = true
+	}
+	return fs
+}
+func (f *fakeScanner) Scan(tool string) ([]runtimelib.Runtime, error) {
+	var out []runtimelib.Runtime
+	for _, r := range f.installed {
+		if r.Tool == tool {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+func (f *fakeScanner) ScanAll() ([]runtimelib.Runtime, error) {
+	return append([]runtimelib.Runtime(nil), f.installed...), nil
+}
+func (f *fakeScanner) Exists(tool, version string) (bool, error) {
+	return f.exists[[2]string{tool, version}], nil
+}
+
+func TestCheckUpdates_AllUpToDate(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "21", Path: "/dvm/runtimes/jdk/21"},
+	})
+	reg := &fakeRegistryClient{latestVersions: map[string][]string{"jdk": {"21"}}}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	stateStore := state.NewStore(p.StateFile)
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, stateStore, nil, nil, scanner)
+
+	rows, err := inst.CheckUpdates(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CheckUpdates 错误: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Errorf("应为 0 条可升级, got=%v", rows)
+	}
+}
+
+func TestCheckUpdates_OneUpgradable(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "17", Path: "/x"},
+		{Tool: "jdk", Version: "21", Path: "/y"},
+		{Tool: "python", Version: "3.12", Path: "/z"},
+	})
+	reg := &fakeRegistryClient{latestVersions: map[string][]string{
+		"jdk":    {"21.0.2", "21", "17", "17.0.8"},
+		"python": {"3.13", "3.12"},
+	}}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	stateStore := state.NewStore(p.StateFile)
+	// 激活 jdk=21 / python 空
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, stateStore, nil, nil, scanner)
+	rows, err := inst.CheckUpdates(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CheckUpdates 错误: %v", err)
+	}
+	// jdk: 最新 21.0.2 > 已安装 max(21,17)=21 → 可升级
+	// python: 最新 3.13 > 已安装 3.12 → 可升级
+	want := map[string]string{
+		"jdk":    "21.0.2",
+		"python": "3.13",
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("CheckUpdates 行数 = %d, want %d. rows=%v", len(rows), len(want), rows)
+	}
+	for _, r := range rows {
+		latest, ok := want[r.Tool]
+		if !ok {
+			t.Errorf("未知 tool: %s", r.Tool)
+			continue
+		}
+		if r.Latest != latest {
+			t.Errorf("%s latest = %q, want %q", r.Tool, r.Latest, latest)
+		}
+		if !r.Upgradable {
+			t.Errorf("%s 应为可升级", r.Tool)
+		}
+	}
+	// jdk 激活应为 21。
+	for _, r := range rows {
+		if r.Tool == "jdk" && r.Active != "21" {
+			t.Errorf("jdk Active = %q, want 21", r.Active)
+		}
+		if r.Tool == "python" && r.Active != "" {
+			t.Errorf("python Active = %q, want 空", r.Active)
+		}
+	}
+}
+
+func TestCheckUpdates_SingleTool(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "17"},
+		{Tool: "python", Version: "3.12"},
+	})
+	reg := &fakeRegistryClient{latestVersions: map[string][]string{
+		"jdk":    {"21", "17"},
+		"python": {"3.13", "3.12"},
+	}}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, state.NewStore(p.StateFile), nil, nil, scanner)
+	rows, err := inst.CheckUpdates(context.Background(), "jdk")
+	if err != nil {
+		t.Fatalf("CheckUpdates(jdk) 错误: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Tool != "jdk" {
+		t.Fatalf("只应返回 jdk, got=%v", rows)
+	}
+}
+
+func TestCheckUpdates_NotInRegistry(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "21"},
+		{Tool: "privtool", Version: "1.0"}, // registry 中不存在
+	})
+	reg := &fakeRegistryClient{latestVersions: map[string][]string{
+		"jdk": {"21"},
+	}}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, state.NewStore(p.StateFile), nil, nil, scanner)
+	rows, err := inst.CheckUpdates(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CheckUpdates 不应因缺失 tool 返回错误: %v", err)
+	}
+	// privtool 不应出现（不在 registry → 不可判定，视为跳过）
+	// jdk 已是最新 → 跳过
+	if len(rows) != 0 {
+		t.Errorf("应为 0 行, got=%v", rows)
+	}
+	// 额外：确认返回 rows 中 Upgradable=false 的 NotInRegistry 不被返回
+	for _, r := range rows {
+		if r.Tool == "privtool" {
+			t.Error("Not in registry 的 tool 不应出现在 rows")
+		}
+	}
+}
+
+func TestCheckUpdates_InstalledSortedDesc(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "8"},
+		{Tool: "jdk", Version: "17.0.8"},
+		{Tool: "jdk", Version: "2.10.0"},
+		{Tool: "jdk", Version: "17"},
+	})
+	reg := &fakeRegistryClient{latestVersions: map[string][]string{"jdk": {"21"}}}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, state.NewStore(p.StateFile), nil, nil, scanner)
+	rows, err := inst.CheckUpdates(context.Background(), "jdk")
+	if err != nil {
+		t.Fatalf("CheckUpdates 错误: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("应返回 1 行, got=%v", rows)
+	}
+	// 已安装版本应按降序：17.0.8, 17, 8, 2.10.0
+	want := "17.0.8, 17, 8, 2.10.0"
+	if rows[0].Installed != want {
+		t.Errorf("Installed = %q, want %q", rows[0].Installed, want)
+	}
+}
+
+func TestCheckUpdates_LatestErrorNotFatalForSingleTool(t *testing.T) {
+	scanner := newFakeScanner([]runtimelib.Runtime{
+		{Tool: "jdk", Version: "21"},
+	})
+	reg := &fakeRegistryClient{latestErr: errors.New("boom")}
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	os.MkdirAll(filepath.Dir(p.StateFile), 0755)
+	inst := NewInstallerWithScanner(reg, nil, nil, paths, state.NewStore(p.StateFile), nil, nil, scanner)
+	_, err := inst.CheckUpdates(context.Background(), "jdk")
+	if err == nil {
+		t.Fatal("单个 tool 的 LatestVersions 错误应作为错误返回（否则无法区分 \"最新=无\" 与 \"获取失败\"）")
+	}
+}
+
+// -------------------------------------------------------------------
+// Prune 相关测试（Phase 6）
+// -------------------------------------------------------------------
+
+// seedRuntimeDir 在 {tmp}/.dvm/runtimes 下创建 <tool>/<version>/bin/java.exe，
+// 与 homePathsResolver（home=tmp → root={tmp}/.dvm）路径一致，让 runtime.Manager 能扫描到。
+func seedRuntimeDir(t *testing.T, home, tool, version string) {
+	t.Helper()
+	runtimeDir := filepath.Join(home, ".dvm", "runtimes", tool, version, "bin")
+	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+		t.Fatalf("Mkdir %s 错误: %v", runtimeDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDir, "java.exe"), []byte("x"), 0755); err != nil {
+		t.Fatalf("写 java.exe 错误: %v", err)
+	}
+}
+
+func TestPrune_Keep2_ActivateProtected(t *testing.T) {
+	tmp := t.TempDir()
+	seedRuntimeDir(t, tmp, "jdk", "11")
+	seedRuntimeDir(t, tmp, "jdk", "17")
+	seedRuntimeDir(t, tmp, "jdk", "21")
+
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	plan, err := inst.Prune(context.Background(), "jdk", false, 2, false, nil)
+	if err != nil {
+		t.Fatalf("Prune dry-run 错误: %v", err)
+	}
+	if len(plan.Removed) != 1 || plan.Removed[0].Version != "11" {
+		t.Errorf("Removed = %v, want 仅 jdk@11", plan.Removed)
+	}
+	// Kept 含 21=active protected；17=kept-latest。
+	found := map[string]string{} // version → reason
+	for _, k := range plan.Kept {
+		found[k.Version] = k.Reason
+	}
+	if found["21"] != "active protected" {
+		t.Errorf("jdk 21 的保留原因 = %q, want active protected", found["21"])
+	}
+	if found["17"] != "kept-latest" {
+		t.Errorf("jdk 17 的保留原因 = %q, want kept-latest", found["17"])
+	}
+}
+
+func TestPrune_Keep1_BumpActiveOutOfLatestWindow(t *testing.T) {
+	tmp := t.TempDir()
+	for _, v := range []string{"11", "17", "21"} {
+		seedRuntimeDir(t, tmp, "jdk", v)
+	}
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "17"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	plan, err := inst.Prune(context.Background(), "jdk", false, 1, false, nil)
+	if err != nil {
+		t.Fatalf("Prune dry-run 错误: %v", err)
+	}
+	if len(plan.Removed) != 1 || plan.Removed[0].Version != "11" {
+		t.Errorf("Removed = %v, want jdk@11", plan.Removed)
+	}
+	if len(plan.Kept) != 2 {
+		t.Errorf("Kept 数 = %d, want 2 (17 被 active 强制保留, 21 是 keep=1)", len(plan.Kept))
+	}
+}
+
+func TestPrune_SpecificVersion(t *testing.T) {
+	tmp := t.TempDir()
+	seedRuntimeDir(t, tmp, "jdk", "11")
+	seedRuntimeDir(t, tmp, "jdk", "17")
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "17"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	plan, err := inst.Prune(context.Background(), "jdk@11", false, 0, false, nil) // keep 不使用
+	if err != nil {
+		t.Fatalf("Prune spec=@v 错误: %v", err)
+	}
+	if len(plan.Removed) != 1 || plan.Removed[0].Version != "11" {
+		t.Errorf("Removed = %v, want jdk@11", plan.Removed)
+	}
+}
+
+func TestPrune_SpecificVersionIsActive_Reject(t *testing.T) {
+	tmp := t.TempDir()
+	seedRuntimeDir(t, tmp, "jdk", "21")
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	_, err := inst.Prune(context.Background(), "jdk@21", false, 2, false, nil)
+	if err == nil {
+		t.Fatal("激活版本 @21 直接指定应报错拒绝")
+	}
+	if !strings.Contains(err.Error(), "激活") {
+		t.Errorf("错误信息应提示激活版本: %v", err)
+	}
+}
+
+func TestPrune_All_MultipleTools(t *testing.T) {
+	tmp := t.TempDir()
+	for _, v := range []string{"8", "11", "17", "21"} {
+		seedRuntimeDir(t, tmp, "jdk", v)
+	}
+	for _, v := range []string{"3.10", "3.11", "3.12"} {
+		seedRuntimeDir(t, tmp, "python", v)
+	}
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "17"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	plan, err := inst.Prune(context.Background(), "", true, 2, false, nil)
+	if err != nil {
+		t.Fatalf("Prune all keep=2 错误: %v", err)
+	}
+	rm := map[string][]string{}
+	for _, r := range plan.Removed {
+		rm[r.Tool] = append(rm[r.Tool], r.Version)
+	}
+	sort.Strings(rm["jdk"])
+	sort.Strings(rm["python"])
+	if got := strings.Join(rm["jdk"], ","); got != "11,8" {
+		t.Errorf("jdk 应删 8,11, got=%q", got)
+	}
+	if got := strings.Join(rm["python"], ","); got != "3.10" {
+		t.Errorf("python 应删 3.10, got=%q", got)
+	}
+}
+
+func TestPrune_KeepZero_ReturnsError(t *testing.T) {
+	tmp := t.TempDir()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	stateStore := state.NewStore(filepath.Join(tmp, ".dvm", "state.json"))
+	inst := NewInstaller(nil, nil, nil, paths, stateStore, nil, nil)
+	_, err := inst.Prune(context.Background(), "jdk", false, 0, false, nil)
+	if err == nil {
+		t.Fatal("keep=0 应参数错误")
+	}
+	if !strings.Contains(err.Error(), "--keep") {
+		t.Errorf("错误信息应提示 --keep, got=%v", err)
+	}
+}
+
+func TestPrune_ForceReallyRemoves(t *testing.T) {
+	tmp := t.TempDir()
+	for _, v := range []string{"11", "17", "21"} {
+		seedRuntimeDir(t, tmp, "jdk", v)
+	}
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	statePath := filepath.Join(tmp, ".dvm", "state.json")
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	stateStore.Save(state.SetActive(st, "jdk", "21"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	// keep=2: 删 11
+	plan, err := inst.Prune(context.Background(), "jdk", false, 2, true, nil)
+	if err != nil {
+		t.Fatalf("Prune force 错误: %v", err)
+	}
+	if len(plan.Removed) != 1 || plan.Removed[0].Version != "11" {
+		t.Errorf("Removed = %v, want jdk@11", plan.Removed)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, ".dvm", "runtimes", "jdk", "11")); !os.IsNotExist(err) {
+		t.Errorf("force=true 后 jdk/11 应被删除, stat err=%v", err)
+	}
+	// 17、21 仍在。
+	for _, v := range []string{"17", "21"} {
+		if _, err := os.Stat(filepath.Join(tmp, ".dvm", "runtimes", "jdk", v)); err != nil {
+			t.Errorf("jdk/%s 不应被删: %v", v, err)
+		}
 	}
 }

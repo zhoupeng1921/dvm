@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -32,9 +33,22 @@ var rootCmd = &cobra.Command{
 }
 
 // Execute 执行根命令，出错时输出到 stderr 并以非零状态退出。
+// 若 err 是 ErrHasUpgrades（有可升级项）：仅退出码=1，不额外打印错误（表格已经在 stdout 打印过）。
+// 若 err 是空哨兵（如 ErrNothingCleaned）：静默退出 0，不打印任何东西。
 func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	err := rootCmd.Execute()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, ErrHasUpgrades) {
+		// 哨兵：有可升级项 → exitcode=1，但不打印错误文本（CI 可通过退出码判定）。
 		os.Exit(1)
 	}
+	if err.Error() == "" {
+		// 其它空消息哨兵（如 clean 后 nothing to clean 的 DRY-RUN 哨兵）。
+		// 不打印任何东西（输出里已经告诉用户 "nothing to do"）。
+		return
+	}
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
 }

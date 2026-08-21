@@ -5,7 +5,7 @@ setlocal enabledelayedexpansion
 REM ============================================================
 REM   DVM Git 提交脚本
 REM   强制遵循 DVM 规范提交格式: type: description
-REM   type 必须是: feat | fix | refactor | test
+REM   type 必须是: feat | fix | refactor | test | chore | docs | revert
 REM ============================================================
 
 echo.
@@ -44,14 +44,20 @@ echo   1. feat       新增功能
 echo   2. fix        修复问题
 echo   3. refactor   重构
 echo   4. test       测试
+echo   5. chore      构建/工具/依赖杂项（例: commit.bat 升级、CI、脚本改动）
+echo   6. docs       文档（.md/.trae/documents、README、注释）
+echo   7. revert     回滚某次提交
 set "choice="
-set /p choice="请输入序号 [1-4]: "
+set /p choice="请输入序号 [1-7]: "
 
 set "commit_type="
 if "%choice%"=="1" set "commit_type=feat"
 if "%choice%"=="2" set "commit_type=fix"
 if "%choice%"=="3" set "commit_type=refactor"
 if "%choice%"=="4" set "commit_type=test"
+if "%choice%"=="5" set "commit_type=chore"
+if "%choice%"=="6" set "commit_type=docs"
+if "%choice%"=="7" set "commit_type=revert"
 
 if "%commit_type%"=="" (
     echo [Error] 无效选择，请重新输入。
