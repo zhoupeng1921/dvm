@@ -309,10 +309,14 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 		priority int
 	}
 	byTriple := map[tripleKey][]entry{}
+	// 尽力而为：单个 backend 拉取失败（网络超时/镜像不可用等）只跳过并收集警告，
+	// 不拖垮整个清单（如 rust 查询不应被 go.dev 超时阻塞）。全部失败才报错。
+	var backendWarnings []string
 	for _, be := range a.backends {
 		m, err := be.Load(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("backend %s 加载失败: %w", be.Source(), err)
+			backendWarnings = append(backendWarnings, fmt.Sprintf("%s: %v", be.Source(), err))
+			continue
 		}
 		src := be.Source()
 		prio := 0
@@ -327,6 +331,9 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 			k := tripleKey{Tool: rv.Tool, Version: rv.Version, Platform: rv.Platform}
 			byTriple[k] = append(byTriple[k], entry{rv: rv, source: src, priority: prio})
 		}
+	}
+	if len(byTriple) == 0 && len(backendWarnings) > 0 {
+		return nil, fmt.Errorf("所有 backend 加载失败: %s", strings.Join(backendWarnings, "; "))
 	}
 
 	// 冲突处理：同三元组下 URL 一致（归一化后）视为同源重复，保留任一条；

@@ -141,7 +141,12 @@ type nodeDistEntry struct {
 }
 
 func (b *RuntimeBackend) loadNode(ctx context.Context) (*Manifest, error) {
-	body, err := b.fetchRaw(ctx, b.apiBase+"/index.json")
+	// 镜像源同构提供 index.json 时则直接从镜像拉版本列表
+	metaURL := b.apiBase + "/index.json"
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		metaURL = base + "/index.json"
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
 	if err != nil {
 		return nil, err
 	}
@@ -177,9 +182,11 @@ func (b *RuntimeBackend) loadNode(ctx context.Context) (*Manifest, error) {
 
 func (b *RuntimeBackend) nodeURL(v, osName, arch string) string {
 	base := b.downloadBase()
+	// 官方布局：{base}/v{version}/node-{version}-{os}-{arch}.{ext}，
+	// 文件名本身已携带平台段（如 node-v22.20.0-win-x64.zip），不要再插入 win-x64/ 目录层。
 	switch osName {
 	case "win":
-		return fmt.Sprintf("%s/v%s/win-%s/node-v%s-win-%s.zip", base, v, arch, v, arch)
+		return fmt.Sprintf("%s/v%s/node-v%s-win-%s.zip", base, v, v, arch)
 	case "osx":
 		return fmt.Sprintf("%s/v%s/node-v%s-darwin-%s.tar.gz", base, v, v, arch)
 	case "linux":
@@ -236,7 +243,12 @@ type goVersionEntry struct {
 }
 
 func (b *RuntimeBackend) loadGo(ctx context.Context) (*Manifest, error) {
-	body, err := b.fetchRaw(ctx, b.apiBase+"/?mode=json&include=all")
+	// 镜像源若提供 go.dev/dl 同款 JSON，则直接从镜像拉版本列表，避免访问 go.dev/dl
+	metaURL := b.apiBase + "/?mode=json&include=all"
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		metaURL = base + "/?mode=json&include=all"
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +358,11 @@ func (b *RuntimeBackend) loadPython(ctx context.Context) (*Manifest, error) {
 }
 
 func (b *RuntimeBackend) fetchPythonListing(ctx context.Context) ([]string, error) {
-	body, err := b.fetchRaw(ctx, b.apiBase+"/")
+	metaURL := b.apiBase + "/"
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		metaURL = base + "/"
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +426,12 @@ func (b *RuntimeBackend) pythonPlatform() (osName, arch, dvmKey string, ok bool)
 // -------------------- rust --------------------
 
 func (b *RuntimeBackend) loadRust(ctx context.Context) (*Manifest, error) {
-	body, err := b.fetchRaw(ctx, b.apiBase+"/channel-rust-stable.toml")
+	// USTC 等镜像按 static.rust-lang.org 布局：channel 文件在 {base}/dist/channel-rust-stable.toml
+	metaURL := b.apiBase + "/channel-rust-stable.toml"
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		metaURL = base + "/dist/channel-rust-stable.toml"
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
 	if err != nil {
 		return nil, err
 	}
@@ -437,12 +458,12 @@ func (b *RuntimeBackend) loadRust(ctx context.Context) (*Manifest, error) {
 }
 
 func rustStableMeta(body []byte) (version, date string) {
-	re := regexp.MustCompile(`^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)`)
+	re := regexp.MustCompile(`(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)`)
 	m := re.FindStringSubmatch(string(body))
 	if len(m) > 1 {
 		version = m[1]
 	}
-	dre := regexp.MustCompile(`^date\s*=\s*"([^"]+)"`)
+	dre := regexp.MustCompile(`(?m)^date\s*=\s*"([^"]+)"`)
 	dm := dre.FindStringSubmatch(string(body))
 	if len(dm) > 1 {
 		date = dm[1]

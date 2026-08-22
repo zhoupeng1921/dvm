@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"gitee.com/zhoushouyi/dvm/internal/downloader"
 )
 
 // stdHTTPFetcher 实现 registry.Fetcher，基于 net/http 标准客户端。
@@ -25,6 +27,7 @@ func (f *stdHTTPFetcher) Fetch(ctx context.Context, url string) (io.ReadCloser, 
 	if err != nil {
 		return nil, fmt.Errorf("构造请求失败: %w", err)
 	}
+	req.Header.Set("User-Agent", downloader.DefaultUserAgent)
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("拉取 manifest 失败: %w", err)
