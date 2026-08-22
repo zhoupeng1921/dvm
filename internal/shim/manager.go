@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Manager 负责 shim 文件的生成与维护。
@@ -62,14 +63,25 @@ func (m *defaultManager) Generate(execName string) error {
 	if err != nil {
 		return fmt.Errorf("获取可执行源路径失败: %w", err)
 	}
-	srcFile, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("打开源文件失败: %w", err)
+	srcFile, openErr := os.Open(src)
+	if openErr != nil {
+		return fmt.Errorf("打开源文件失败: %w", openErr)
 	}
 	defer srcFile.Close()
 
 	dst := m.shimPath(execName)
-	dstFile, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
+	// Windows 上目标可执行文件可能被临时占用（如杀软扫描 / 残留进程瞬态锁），
+	// 重试几次避免 dvm install / dvm use 在生成 shim 时偶发失败。
+	var dstFile *os.File
+	for attempt := 0; attempt < 5; attempt++ {
+		dstFile, err = os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
+		if err == nil {
+			break
+		}
+		if attempt < 4 {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("创建 shim 文件失败: %w", err)
 	}
