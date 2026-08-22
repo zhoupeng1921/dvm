@@ -43,6 +43,32 @@ dvm help          # 显示帮助信息
 dvm version       # 显示版本信息
 ```
 
+### Node.js 工具链（node / npm / pnpm / yarn）
+
+npm 随 Node 官方发行包自带（安装 `node` 后 `npm` / `npx` 直接可用），无需单独安装。
+
+pnpm / yarn 作为独立工具由 DVM 管理：
+
+```bash
+# 先选择下载镜像（内置 npmmirror / official 等国内源预设）
+dvm pnpm download npmmirror    # 或用 dvm pnpm mirror list 查看全部镜像
+dvm yarn download npmmirror
+
+# 查询实时版本（从 npm registry / npmmirror 拉取）
+dvm search pnpm
+dvm search yarn
+
+# 安装并激活指定版本（前缀匹配）
+dvm install pnpm@10
+dvm install yarn@4
+dvm use pnpm@10
+
+# 每个工具独立版本隔离，可自由组合
+#   node@22 + pnpm@10 + yarn@4
+```
+
+全部命令：`dvm pnpm api|download|mirror`、`dvm yarn api|download|mirror`（与 `dvm node/go/python/rust` 同构）。
+
 ## 设计原则
 
 1. **简洁性**：代码力求简洁，避免不必要的复杂性。

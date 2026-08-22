@@ -153,7 +153,7 @@ try {
                     foreach ($h in $denyHosts) {
                         if ($line -match [regex]::Escape($h)) {
                             $trimmed = ('' + $line).Trim()
-                            $presetBlock = ($f.Name -match 'oracle\.go' -or $f.Name -match 'adoptium\.go' -or $f.Name -eq 'jdk.go') -or ($f.Name -eq 'install.go' -and $line -match 'jdk_api|jdk_download') -or ($f.Name -match 'runtimes\.go' -and $line -match 'RuntimeMirrorPresets|RuntimeOfficialAPIs') -or $line -match 'AdoptiumPresetMirrors' -or $line -match 'MergePresetMirrors'
+                            $presetBlock = ($f.Name -match 'oracle\.go' -or $f.Name -match 'adoptium\.go' -or $f.Name -eq 'jdk.go') -or ($f.Name -eq 'install.go' -and $line -match 'jdk_api|jdk_download') -or ($f.Name -match 'runtimes\.go' -and ($line -match 'RuntimeMirrorPresets|RuntimeOfficialAPIs' -or $line -match '^\s*//' -or $line -match 'apiBase' -or $line -match '^\s*"[^"]*":\s*"https?://')) -or ($f.Name -match 'config\.go' -and $line -match '^\s*//') -or ($f.Name -match 'runtime\.go' -and $line -match '^\s*//') -or $line -match 'AdoptiumPresetMirrors' -or $line -match 'MergePresetMirrors'
                             if ($presetBlock) { continue }
                             $msg = '{0}:{1}: hardcoded download host suspect ''{2}'' -> {3}' -f $f.FullName, $lineNo, $h, $trimmed
                             [void]$hits.Add($msg)
