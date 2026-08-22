@@ -96,11 +96,16 @@ func buildPruneInstaller() (installer.Installer, error) {
 	binmapStore := binmap.NewStore(p.BinMapFile)
 	shimMgr := shim.NewManager(p.Shims, osExecutable)
 	loader := config.NewLoader()
-	cfg, _ := loader.Load(p.ConfigFile)
-	var reg registry.Client
-	if cfg.Registry.URL != "" {
-		reg = registry.NewClient(cfg.Registry.URL, newStdHTTPFetcher())
+	cfg, loadErr := loader.Load(p.ConfigFile)
+	if cfg == nil {
+		// Prune 只需要本地扫描（不需要 registry），但必须保证 cfg 非空避免
+		// 后续访问 cfg.Registry.URL 发生 nil deref；Load 失败（比如用户还没 init 或
+		// config.toml 丢失）时退化为默认零值配置即可。
+		cfg = config.DefaultConfig()
 	}
+	var reg registry.Client
+	_ = loadErr
+	reg = buildRegistryClient(cfg, p, newStdHTTPFetcher())
 	dl := downloader.NewDownloader(downloader.NewHTTPClient())
 	return installer.NewInstaller(reg, dl, nil, paths, stateStore, binmapStore, shimMgr), nil
 }

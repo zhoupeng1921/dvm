@@ -244,3 +244,153 @@ func indexOf(list []string, s string) int {
 	}
 	return -1
 }
+
+// ---------- Phase 2.1 版本前缀匹配 ----------
+
+func TestMatchVersionPrefix_EdgeCases(t *testing.T) {
+	cases := []struct {
+		ver    string
+		prefix string
+		want   bool
+	}{
+		// exact
+		{"3", "3", true},
+		{"3.9.16", "3.9.16", true},
+		// dot-separated prefix (the intended semantic)
+		{"3.9.16", "3", true},
+		{"3.9.16", "3.9", true},
+		{"3.9", "3", true},
+		// no partial segment match: "3" must NOT match "30" or "3x"
+		{"30", "3", false},
+		{"3.10", "3.9", false},
+		{"3x", "3", false},
+		{"21.0.10", "21.0.1", false},  // 分段语义: 21.0.10 段2=10 ≠ 段2=1，不匹配
+		{"21.0.1", "21.0.1", true},    // 完全相等
+		{"21.0.1_1", "21.0.1", false}, // 但非 "." 分隔的后缀不算
+		{"21.0.2", "21.0.1", false},
+		{"21.0.2", "2.1", false},
+		// empty
+		{"", "3", false},
+		{"3.9", "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got := matchVersionPrefix(c.ver, c.prefix)
+		if got != c.want {
+			t.Errorf("matchVersionPrefix(%q, %q) = %v, want %v", c.ver, c.prefix, got, c.want)
+		}
+	}
+}
+
+const manifestForPrefixResolve = `
+[[runtimes]]
+tool = "maven"
+version = "3.8.8"
+url = "https://example.invalid/maven-3.8.8.zip"
+sha256 = "m388"
+archive = "zip"
+
+[[runtimes]]
+tool = "maven"
+version = "3.9.6"
+url = "https://example.invalid/maven-3.9.6.zip"
+sha256 = "m396"
+archive = "zip"
+
+[[runtimes]]
+tool = "maven"
+version = "3.9.16"
+url = "https://example.invalid/maven-3.9.16.zip"
+sha256 = "m3916"
+archive = "zip"
+
+[[runtimes]]
+tool = "maven"
+version = "4.0.0-alpha-2"
+url = "https://example.invalid/maven-4.0.0.zip"
+sha256 = "m4"
+archive = "zip"
+`
+
+func TestHttpClient_ResolvePrefix_PicksHighest3x(t *testing.T) {
+	c := NewClient("https://example.invalid/m.toml", &fakeFetcher{body: manifestForPrefixResolve})
+	// prefix "3" → 最高的 3.x 是 3.9.16
+	rv, err := c.Resolve(context.Background(), "maven", "3")
+	if err != nil {
+		t.Fatalf("Resolve(maven,3) 错误: %v", err)
+	}
+	if rv.Version != "3.9.16" {
+		t.Errorf("maven@3 应解析到最高 3.x = 3.9.16, got %q", rv.Version)
+	}
+	if rv.SHA256 != "m3916" {
+		t.Errorf("SHA256 不匹配: %q (want m3916)", rv.SHA256)
+	}
+
+	// prefix "3.9" → 3.9.16
+	rv, err = c.Resolve(context.Background(), "maven", "3.9")
+	if err != nil {
+		t.Fatalf("Resolve(maven,3.9) 错误: %v", err)
+	}
+	if rv.Version != "3.9.16" {
+		t.Errorf("maven@3.9 应解析到 3.9.16, got %q", rv.Version)
+	}
+
+	// exact 3.9.6 优先（不提升到 3.9.16）
+	rv, err = c.Resolve(context.Background(), "maven", "3.9.6")
+	if err != nil {
+		t.Fatalf("Resolve(maven,3.9.6) 错误: %v", err)
+	}
+	if rv.Version != "3.9.6" {
+		t.Errorf("maven@3.9.6 精确匹配应返回 3.9.6, got %q", rv.Version)
+	}
+
+	// prefix "5" 无匹配 → 错误
+	_, err = c.Resolve(context.Background(), "maven", "5")
+	if err == nil {
+		t.Fatal("maven@5 应返回错误")
+	}
+	if !strings.Contains(err.Error(), "maven@5") {
+		t.Errorf("错误信息应包含 %q, got: %v", "maven@5", err)
+	}
+}
+
+func TestPickBestMatch_PlatformPriorityWithinBestVersion(t *testing.T) {
+	// 构造候选：
+	//   3.9.16 linux-x64 条目（更高版本但非当前平台）
+	//   3.9.6  windows-x64 条目
+	//   3.9.16 windows-x64 条目 (后来加入，测试应精确 win 匹配 3.9.16)
+	//   3.9.6  "" (wildcard)
+	cands := []RuntimeVersion{
+		{Tool: "maven", Version: "3.9.16", Platform: "linux-x64", URL: "L"},
+		{Tool: "maven", Version: "3.9.6",  Platform: "windows-x64", URL: "W-3.9.6"},
+		{Tool: "maven", Version: "3.9.16", Platform: "windows-x64", URL: "W-3.9.16"},
+		{Tool: "maven", Version: "3.9.6",  Platform: "", URL: "WC-3.9.6"},
+	}
+	rv, viaPrefix, ok := pickBestMatch(cands, "3", "windows-x64")
+	if !ok {
+		t.Fatal("应能匹配 maven@3 (prefix)")
+	}
+	if !viaPrefix {
+		t.Error("viaPrefix 应为 true（非精确 match）")
+	}
+	if rv.Version != "3.9.16" || rv.URL != "W-3.9.16" {
+		t.Errorf("应选择 3.9.16/windows-x64, got %+v", rv)
+	}
+
+	// 去掉 win 的 3.9.16 条目（保留 3.9.16/linux），此时应自动降级到"次高版本 3.9.6/win"
+	// （而不是报错"该版本不支持本平台"）。
+	cands2 := []RuntimeVersion{
+		{Tool: "maven", Version: "3.9.16", Platform: "linux-x64", URL: "L"},
+		{Tool: "maven", Version: "3.9.6",  Platform: "windows-x64", URL: "W-3.9.6"},
+	}
+	rv2, viaPrefix2, ok2 := pickBestMatch(cands2, "3", "windows-x64")
+	if !ok2 {
+		t.Fatal("最高版本组内无本平台且无 wildcard 时，应自动降级到次高版本组")
+	}
+	if !viaPrefix2 {
+		t.Error("viaPrefix2 应为 true")
+	}
+	if rv2.Version != "3.9.6" || rv2.URL != "W-3.9.6" {
+		t.Errorf("期望降级到 3.9.6/win, got %+v", rv2)
+	}
+}

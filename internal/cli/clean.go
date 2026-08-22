@@ -68,6 +68,8 @@ var cleanAllCmd = &cobra.Command{
 }
 
 // runClean 负责 Plan（+ force 时 Apply）+ 渲染报告。
+// 注：ErrNothingCleaned 历史保留为哨兵变量，但当前不把它冒泡给 cobra（避免 cobra 打印 Usage）。
+// dry-run 且 nothing-to-do 属于正常用户输出，exitcode=0 已由返回 nil 表达。
 func runClean(cmd *cobra.Command, target cleaner.Target) error {
 	force, _ := cmd.Flags().GetBool("force")
 	paths := system.NewPathsResolver(system.NewOSHomeResolver())
@@ -84,26 +86,15 @@ func runClean(cmd *cobra.Command, target cleaner.Target) error {
 	fmt.Fprintf(out, "[%s] dvm clean %s\n", mode, target)
 	if len(plan.Items) == 0 {
 		fmt.Fprintln(out, "  (nothing to do)")
-		if !force {
-			return ErrNothingCleaned
-		}
-		return nil
+		return nil // 替代返回 ErrNothingCleaned，避免 cobra 打印 Usage + Error:
 	}
 	applyErr := error(nil)
 	if force {
 		applyErr = c.Apply(plan)
 	}
-	// 输出每行。
 	statusLabel := "would remove"
 	if force {
 		statusLabel = "removed"
-	}
-	// 逐条渲染：对于 binmap 用 "reset" 语义而非删除。
-	appliedMap := map[string]bool{}
-	if force && applyErr == nil {
-		for _, it := range plan.Items {
-			appliedMap[it.Path+"|"+it.Kind] = true
-		}
 	}
 	for _, it := range plan.Items {
 		status := statusLabel

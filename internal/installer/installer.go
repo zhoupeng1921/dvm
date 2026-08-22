@@ -103,6 +103,15 @@ type Installer interface {
 	//
 	// 返回 PrunePlan 中 Removed/Kept 用于 CLI dry-run 与 force 摘要输出。
 	Prune(ctx context.Context, spec string, all bool, keep int, force bool, progress ProgressFunc) (*PrunePlan, error)
+
+	// EnsureBinmapAndShims 对一个已安装的 tool@version 补齐 "扫描可执行 → binmap.Add → shim.Generate"
+	// 三步动作。专门用于手动解压场景（非 dvm install 流程）的用户，在 `dvm use` 后同步 shim/binmap。
+	// 复用与 Install 完全相同的 scanExecutables 实现，避免维护第二份逻辑。
+	//
+	// changed == true 表示本次调用实际新增了 binmap 映射或生成了新 shim 文件；
+	// changed == false 表示调用前 binmap + shims 就已经与该版本的可执行清单一致（幂等）。
+	// 错误时返回 changed=false。
+	EnsureBinmapAndShims(ctx context.Context, tool, version string) (changed bool, err error)
 }
 
 // defaultInstaller 是 Installer 的默认实现。
@@ -175,6 +184,46 @@ func (i *defaultInstaller) getScanner() (runtimelib.Scanner, error) {
 	return mgr, nil
 }
 
+// resolveRuntimeDir 返回 tool@version 对应的真实安装路径。
+//
+// 解析顺序（和 runtime.Manager.Exists 保持双通道语义一致）：
+//  1. 快速路径：标准目录 p.RuntimePath(tool, version) 若是目录直接返回（dvm install 标准产物）。
+//  2. 回退路径：扫描已安装 runtimes，按 规范化 Version == version 或 原始 DirName == version
+//     的第一条命中，返回其真实 Path（兼容用户手动解压的 <tool>-<version> 前缀目录名）。
+//
+// 找不到返回 ("", fmt.Errorf("%s@%s 未安装"))。
+func (i *defaultInstaller) resolveRuntimeDir(tool, version string) (string, error) {
+	if tool == "" || version == "" {
+		return "", fmt.Errorf("tool 与 version 不能为空")
+	}
+	p, err := i.paths.Paths()
+	if err != nil {
+		return "", fmt.Errorf("解析路径失败: %w", err)
+	}
+	// 1) 快速路径：标准产物目录。
+	standard := p.RuntimePath(tool, version)
+	if ok, derr := isDir(standard); derr != nil {
+		return "", fmt.Errorf("检查标准目录失败: %w", derr)
+	} else if ok {
+		return standard, nil
+	}
+	// 2) 回退：Scan 后按 Version 或 DirName 匹配。
+	sc, serr := i.getScanner()
+	if serr != nil {
+		return "", fmt.Errorf("创建扫描器失败: %w", serr)
+	}
+	list, rerr := sc.Scan(tool)
+	if rerr != nil {
+		return "", fmt.Errorf("扫描运行时失败: %w", rerr)
+	}
+	for _, r := range list {
+		if r.Version == version || r.DirName == version {
+			return r.Path, nil
+		}
+	}
+	return "", fmt.Errorf("%s@%s 未安装", tool, version)
+}
+
 // progress 调用 progress 回调，若为 nil 则忽略。
 func callProgress(p ProgressFunc, format string, args ...any) {
 	if p == nil {
@@ -183,68 +232,309 @@ func callProgress(p ProgressFunc, format string, args ...any) {
 	p(format, args...)
 }
 
-// Install 执行安装全流程。
+// Install 执行安装全流程（Phase 2.1 强化版）。
+//
+// 流程：
+//  1. Header：输出 DVM Installer + Tool/Version/Platform + Provider（如有）。
+//  2. Resolve：通过 registry 找到 RuntimeVersion（含平台优先/通配 fallback）。
+//  3. Cache：已知 hash 且 cache 命中（VerifyFile OK）→ 跳过下载；hash 已知但 cache 校验失败 → 删除 cache 重下；
+//     hash 未知 → 始终重新下载（无法复用 cache）。
+//  4. Download：调用 downloader（带 ProgressCallback 驱动 ASCII 进度渲染）。
+//  5. Verify：显式告知 OK / skipped 状态行。
+//  6. Extract：解压到 runtimes/<tool>/<version>-installing.tmp/；解压完成后按 Home 偏移提升内容；
+//     Bin 自检：RV.Bin 中声明的每个路径必须存在，失败则删除 tmp 目录（不落地正式目录）。
+//  7. 原子 rename：tmp → 正式目录（若正式目录已存在且非空 → 拒绝覆盖，先提示 uninstall）。
+//  8. registerExecutables → 最终 "Installed successfully"。
 func (i *defaultInstaller) Install(ctx context.Context, tool, version string, progress ProgressFunc) error {
 	p, err := i.paths.Paths()
 	if err != nil {
 		return fmt.Errorf("解析路径失败: %w", err)
 	}
 
-	// 规则 2/3：目标目录 runtimes/<tool>/<version>，版本完全隔离。
-	targetDir := p.RuntimePath(tool, version)
+	// 1) Header（先显示用户输入，便于知道是谁触发的）
+	callProgress(progress, "DVM Installer")
+	callProgress(progress, "Tool: %s", tool)
+	callProgress(progress, "Request: %s@%s", tool, version)
 
-	// 已安装则报错（避免覆盖既有版本）。
-	if exists, err := isDir(targetDir); err != nil {
-		return fmt.Errorf("检查已安装失败: %w", err)
-	} else if exists {
-		return fmt.Errorf("%s@%s 已安装", tool, version)
-	}
-
+	// 2) Resolve（在确定 targetDir 之前先拿到"真正解析到的精确版本号 rv.Version"）
+	//    支持前缀匹配：如 maven@3 → registry 中匹配到最高的 3.9.16，则最终以 3.9.16
+	//    作为版本目录名，避免 runtimes/maven/3 这种歧义命名。
 	callProgress(progress, "解析元数据: %s@%s", tool, version)
 	rv, err := i.registry.Resolve(ctx, tool, version)
 	if err != nil {
 		return fmt.Errorf("解析元数据失败: %w", err)
 	}
-
-	// 下载到 cache 目录。文件名形如 <tool>-<version>.<ext>。
-	cacheFile := filepath.Join(p.Cache, fmt.Sprintf("%s-%s.%s", tool, version, archiveExt(rv.Archive)))
-	if err := os.MkdirAll(p.Cache, 0755); err != nil {
-		return fmt.Errorf("创建 cache 目录失败: %w", err)
+	resolvedVersion := rv.Version
+	if resolvedVersion == "" {
+		resolvedVersion = version
+	}
+	if resolvedVersion != version {
+		callProgress(progress, "解析到精确版本: %s (由 %s 前缀匹配)", resolvedVersion, version)
+	}
+	// 后续"版本号"语义一律使用 resolvedVersion（含 targetDir、输出、已安装检查等）。
+	platformKey := rv.Platform
+	if platformKey == "" {
+		platformKey = strings.ToLower(fmt.Sprintf("%s-%s", goruntime.GOOS, goruntime.GOARCH))
+	}
+	callProgress(progress, "Version: %s", resolvedVersion)
+	callProgress(progress, "Platform: %s", platformKey)
+	if s := strings.TrimSpace(rv.ProviderFile); s != "" {
+		callProgress(progress, "Provider: %s", s)
 	}
 
-	callProgress(progress, "下载: %s", rv.URL)
-	if err := i.downloader.Download(ctx, rv.URL, rv.SHA256, cacheFile); err != nil {
+	// 规则 2/3：目标目录 runtimes/<tool>/<resolvedVersion>，版本完全隔离。
+	targetDir := p.RuntimePath(tool, resolvedVersion)
+
+	// 已安装则报错（避免覆盖既有版本）。
+	if exists, err := isDir(targetDir); err != nil {
+		return fmt.Errorf("检查已安装失败: %w", err)
+	} else if exists {
+		return fmt.Errorf("%s@%s 已安装", tool, resolvedVersion)
+	}
+
+	// 3) Cache 路径（~/.dvm/cache/downloads/<tool>-<version>.<ext>）。
+	downloadsDir := filepath.Join(p.Cache, "downloads")
+	if err := os.MkdirAll(downloadsDir, 0755); err != nil {
+		return fmt.Errorf("创建 cache/downloads 目录失败: %w", err)
+	}
+	cacheFile := filepath.Join(downloadsDir, fmt.Sprintf("%s-%s.%s", tool, resolvedVersion, archiveExt(rv.Archive)))
+
+	// 兼容老 TOML 条目的 SHA256 字段；当 RuntimeVersion 新字段 HashHex/HashAlgo
+	// 已填则优先（来自 YAML provider），否则回退到老字段 SHA256 + 默认 sha256。
+	hashHex := strings.TrimSpace(rv.HashHex)
+	hashAlgo := strings.ToLower(strings.TrimSpace(rv.HashAlgo))
+	if hashHex == "" && strings.TrimSpace(rv.SHA256) != "" {
+		hashHex = strings.TrimSpace(rv.SHA256)
+		hashAlgo = "sha256"
+	}
+
+	// Cache hit 尝试：仅当 hash 已知（能判断 cache 是否有效）。
+	cacheHit := false
+	if hashHex != "" {
+		if st, serr := os.Stat(cacheFile); serr == nil && !st.IsDir() && st.Size() > 0 {
+			skipped, verr := downloader.VerifyFile(cacheFile, hashHex, hashAlgo)
+			switch {
+			case verr == nil && !skipped:
+				cacheHit = true
+				callProgress(progress, "Cache hit: %s", cacheFile)
+			case verr != nil:
+				callProgress(progress, "Cache corrupted, removing: %v", verr)
+				_ = os.Remove(cacheFile)
+			default:
+				// skipped（理论不会出现，因 hashHex != ""）：当作 miss。
+			}
+		}
+	}
+
+	// 4) Download（仅 cache miss 时）。
+	if !cacheHit {
+		// 初始化 ASCII 进度渲染状态（百分比跳变刷新，避免刷屏）。
+		prevPct := -1
+		dlcb := func(ev downloader.ProgressEvent) {
+			prevPct = renderProgress(progress, ev, prevPct)
+		}
+		callProgress(progress, "Downloading: %s", rv.URL)
+		if err := i.downloader.Download(ctx, rv.URL, hashHex, hashAlgo, cacheFile, dlcb); err != nil {
+			_ = os.Remove(cacheFile)
+			return fmt.Errorf("下载失败: %w", err)
+		}
+	}
+
+	// 5) Verify 行（从 cache 命中也需要显式告知）。
+	switch {
+	case hashHex == "":
+		callProgress(progress, "Verify: skipped (no hash provided, insecure)")
+	default:
+		skipped, verr := downloader.VerifyFile(cacheFile, hashHex, hashAlgo)
+		if verr != nil {
+			_ = os.Remove(cacheFile)
+			return fmt.Errorf("最终校验失败: %w", verr)
+		}
+		if skipped {
+			callProgress(progress, "Verify: skipped (no hash provided, insecure)")
+		} else {
+			algoName := hashAlgo
+			if algoName == "" {
+				algoName = "sha256"
+			}
+			callProgress(progress, "Verify: %s OK", strings.ToUpper(algoName))
+		}
+	}
+
+	// 6) Extract 到 <targetDir>-installing.tmp，再原子 rename 到 targetDir。
+	tmpDir := targetDir + "-installing.tmp"
+	// 残留的 tmp 目录（上次中断）先清理：
+	if _, serr := os.Stat(tmpDir); serr == nil {
+		_ = os.RemoveAll(tmpDir)
+	}
+	if err := os.MkdirAll(tmpDir, 0755); err != nil {
+		return fmt.Errorf("创建 tmp 安装目录失败: %w", err)
+	}
+	// rollbackCache 在解包阶段任何失败后，删除无效的 cache 归档。
+	rollbackCache := func() {
 		_ = os.Remove(cacheFile)
-		return fmt.Errorf("下载失败: %w", err)
+	}
+	rollbackTmp := func() {
+		_ = os.RemoveAll(tmpDir)
+		rollbackCache()
 	}
 
-	// 选择 extractor。
 	ext, err := i.extractorFactory(rv.Archive)
 	if err != nil {
-		_ = os.Remove(cacheFile)
+		rollbackTmp()
 		return fmt.Errorf("选择解压器失败: %w", err)
 	}
-
-	// 创建目标目录（解压前确保存在）。
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
-		_ = os.Remove(cacheFile)
-		return fmt.Errorf("创建目标目录失败: %w", err)
-	}
-
-	callProgress(progress, "解压到: %s", targetDir)
-	if err := ext.Extract(cacheFile, targetDir); err != nil {
-		// 回滚：删除目标目录与 cache 文件。
-		_ = os.RemoveAll(targetDir)
-		_ = os.Remove(cacheFile)
+	callProgress(progress, "Extract: %s", targetDir)
+	if err := ext.Extract(cacheFile, tmpDir); err != nil {
+		rollbackTmp()
 		return fmt.Errorf("解压失败: %w", err)
 	}
 
-	callProgress(progress, "完成: %s@%s 安装于 %s", tool, version, targetDir)
+	// Home 偏移：若 rv.Home 非空，先把 tmpDir/<Home> 的内容提升为 tmpDir 真正根。
+	// 显式 Home 优先于自动 liftSingleDirWrapper，避免自动抬升把 YAML 声明的包装子目录
+	// 提前挪走、随后 Home 检查找不到对应子目录。
+	homeApplied := false
+	if h := normalizeHomeDir(rv.Home); h != "" {
+		src := filepath.Join(tmpDir, h)
+		if ok, derr := isDir(src); derr != nil {
+			rollbackTmp()
+			return fmt.Errorf("检查 home 偏移目录失败: %w", derr)
+		} else if !ok {
+			rollbackTmp()
+			return fmt.Errorf("home %q 不存在于归档内（路径检查: %s）", rv.Home, src)
+		}
+		homeApplied = true
+		// 把 src 下的所有内容移动到 tmpDir 的兄弟临时位置，再覆盖回 tmpDir：
+		// 新建 tmpDir + ".lift.tmp" 作为 staging；然后原子 swap。
+		staging := tmpDir + ".lift.tmp"
+		_ = os.RemoveAll(staging)
+		if err := os.Rename(src, staging); err != nil {
+			// 跨文件系统时 rename 失败 → 递归 copy。
+			if cerr := copyRecursive(src, staging); cerr != nil {
+				_ = os.RemoveAll(staging)
+				rollbackTmp()
+				return fmt.Errorf("home 提升失败 rename:%v copy:%w", err, cerr)
+			}
+			_ = os.RemoveAll(src)
+		}
+		// 删除旧 tmpDir（此时仅余 lifting 后的空壳：除了 home 子目录可能还有其他残余目录），
+		// 再把 staging rename 到 tmpDir。
+		_ = os.RemoveAll(tmpDir)
+		if err := os.Rename(staging, tmpDir); err != nil {
+			if cerr := copyRecursive(staging, tmpDir); cerr != nil {
+				_ = os.RemoveAll(staging)
+				rollbackTmp()
+				return fmt.Errorf("home 提升 finalize rename:%v copy:%w", err, cerr)
+			}
+			_ = os.RemoveAll(staging)
+		}
+	}
 
-	// 安装成功后：扫描可执行文件 → 更新 binmap → 生成 shim（AI_RULES 规则 4）。
-	// 失败仅 warn 不阻断安装（降级处理）。
-	i.registerExecutables(p, tool, version, targetDir, progress)
+	// 单顶层包装目录提升（fallback：仅当 YAML 未显式声明 home 时才自动执行，
+	// 兼容传统 TOML manifest + 归档内天然带一层 "tool-version/" 的发布形态）。
+	if !homeApplied {
+		if err := liftSingleDirWrapper(tmpDir); err != nil {
+			rollbackTmp()
+			return fmt.Errorf("展开归档失败: %w", err)
+		}
+	}
+
+	// Bin 自检：rv.Bin 非空时，每个条目必须在 tmpDir 下存在（文件或目录都可，按"可执行/存在"语义）。
+	if len(rv.Bin) > 0 {
+		var missing []string
+		for _, rel := range rv.Bin {
+			rel = filepath.FromSlash(strings.TrimSpace(rel))
+			if rel == "" {
+				continue
+			}
+			full := filepath.Join(tmpDir, rel)
+			if _, err := os.Stat(full); err != nil {
+				missing = append(missing, rel)
+			}
+		}
+		if len(missing) > 0 {
+			rollbackTmp()
+			return fmt.Errorf("bin 自检失败: %s@%s 缺少预期可执行文件 %v（请核对归档 home/bin 配置）",
+				tool, version, missing)
+		}
+	}
+
+	// 7) 原子 rename：tmpDir → targetDir（同文件系统下原子）。
+	if err := os.Rename(tmpDir, targetDir); err != nil {
+		// 跨文件系统回退到 copy + delete。
+		if cerr := copyRecursive(tmpDir, targetDir); cerr != nil {
+			_ = os.RemoveAll(targetDir)
+			rollbackTmp()
+			return fmt.Errorf("原子重命名失败 rename:%v copy:%w", err, cerr)
+		}
+		_ = os.RemoveAll(tmpDir)
+	}
+
+	callProgress(progress, "完成: %s@%s 安装于 %s", tool, resolvedVersion, targetDir)
+
+	// 8) 扫描可执行 → binmap.Add → shim.Generate（失败仅 warn）。
+	i.registerExecutables(p, tool, resolvedVersion, targetDir, progress)
+
+	callProgress(progress, "Installed: %s@%s", tool, resolvedVersion)
 	return nil
+}
+
+// normalizeHomeDir 把 manifest 里的 home 字段按本地 filepath 语义规范化：
+// "." 与空串返回空；/ 和 \ 统一；仅作为 installer 内部使用，不对外暴露。
+func normalizeHomeDir(h string) string {
+	h = strings.TrimSpace(h)
+	if h == "." || h == "" {
+		return ""
+	}
+	h = filepath.FromSlash(h)
+	h = strings.TrimRight(h, string(os.PathSeparator))
+	return h
+}
+
+// renderProgress 根据进度事件渲染 ASCII 进度行。
+// 非 TTY 友好：仅在百分比整数跳变时刷新；未知 total（-1）时刷新 written KB。
+// 返回下一次需要传入的 prevPct。progress 为 nil 时直接返回 prevPct。
+func renderProgress(p ProgressFunc, ev downloader.ProgressEvent, prevPct int) int {
+	if p == nil {
+		return prevPct
+	}
+	switch ev.Kind {
+	case "verify-ok":
+		algo := strings.ToUpper(ev.Algo)
+		if algo == "" {
+			algo = "SHA256"
+		}
+		callProgress(p, "Verify: %s OK", algo)
+	case "verify-fail":
+		algo := strings.ToUpper(ev.Algo)
+		if algo == "" {
+			algo = "HASH"
+		}
+		callProgress(p, "Verify: %s FAIL", algo)
+	case "verify-skip":
+		callProgress(p, "Verify: skipped (no hash)")
+	case "data":
+		if ev.Total <= 0 {
+			// 未知总长：仅在每次调用时以 KB 展示（避免每 64KiB 刷太多，这里简单每 512KB 跳变，
+			// 但 data 事件由 downloader 做了节流，这里直接透传也安全）。
+			callProgress(p, "Downloading: %d KiB written", ev.Written/1024)
+			return prevPct
+		}
+		pct := int(ev.Written * 100 / ev.Total)
+		if ev.Written >= ev.Total {
+			pct = 100
+		}
+		// 第一次（prevPct=-1）总要刷一下；之后只在百分比跳变或 100% 最终时刷。
+		if pct == prevPct && prevPct >= 0 && pct != 100 {
+			return prevPct
+		}
+		const totalBars = 10
+		filled := pct * totalBars / 100
+		bar := strings.Repeat("=", filled) + strings.Repeat(" ", totalBars-filled)
+		callProgress(p, "[%s] %d%%", bar, pct)
+		return pct
+	}
+	return prevPct
 }
 
 // Uninstall 删除指定 tool@version 的运行时。
@@ -253,9 +543,15 @@ func (i *defaultInstaller) Uninstall(tool, version string, progress ProgressFunc
 	if err != nil {
 		return fmt.Errorf("解析路径失败: %w", err)
 	}
-	targetDir := p.RuntimePath(tool, version)
 
-	// 检查是否安装。
+	// 双通道定位真实目录：
+	// - 标准 dvm install：version 本身就是目录名（RuntimePath 直达）
+	// - 手动解压前缀目录：version 可能是规范化后的 17.0.8（实际目录 jdk-17.0.8），
+	//   也可能用户传入的是原始 DirName，这里都能匹配。
+	targetDir, resolveErr := i.resolveRuntimeDir(tool, version)
+	if resolveErr != nil {
+		return resolveErr
+	}
 	exists, err := isDir(targetDir)
 	if err != nil {
 		return fmt.Errorf("检查目录失败: %w", err)
@@ -671,34 +967,47 @@ func (i *defaultInstaller) pruneAll(ctx context.Context, keep int, force bool, p
 
 // pruneSpecificVersion 只删 tool@version（若已安装且不是激活版本）。
 func (i *defaultInstaller) pruneSpecificVersion(ctx context.Context, tool, version string, force bool, progress ProgressFunc) (*PrunePlan, error) {
+	_ = ctx
 	sc, err := i.getScanner()
 	if err != nil {
 		return nil, err
 	}
-	exists, err := sc.Exists(tool, version)
-	if err != nil {
-		return nil, fmt.Errorf("检查 %s@%s 是否存在失败: %w", tool, version, err)
+	list, scanErr := sc.Scan(tool)
+	if scanErr != nil {
+		return nil, fmt.Errorf("扫描 %s 版本失败: %w", tool, scanErr)
+	}
+	// 找到匹配的 runtime：Version 或 DirName 命中即可（双通道，和 Exists 一致）。
+	var matched *runtimelib.Runtime
+	for idx := range list {
+		r := list[idx]
+		if r.Version == version || r.DirName == version {
+			matched = &r
+			break
+		}
 	}
 	plan := &PrunePlan{}
-	if !exists {
+	if matched == nil {
 		// 不存在：Removed 空，Kept 空，直接返回（不报错，符合 dry-run 安全）。
 		return plan, nil
 	}
-	// 激活保护。
+	// 激活保护：state 存的是"规范化 Version"，所以用 matched.Version 去比。
 	if i.stateStore != nil {
 		if st, se := i.stateStore.Load(); se == nil {
-			if state.GetActive(st, tool) == version {
+			if state.GetActive(st, tool) == matched.Version {
 				return nil, fmt.Errorf("无法 prune %s: %s@%s 是当前激活版本，请先 `dvm use %s <其他版本>` 后重试",
-					tool, tool, version, tool)
+					tool, tool, matched.Version, tool)
 			}
 		}
 	}
-	plan.Removed = append(plan.Removed, PruneVersion{Tool: tool, Version: version, Reason: "removed"})
+	// Removed 列表展示"规范化 Version"，与 list/current/use 的展示形态一致。
+	plan.Removed = append(plan.Removed, PruneVersion{Tool: tool, Version: matched.Version, Reason: "removed"})
 	if force {
+		// 卸载时传入原始 version：Uninstall 内部已用 resolveRuntimeDir 做双通道解析，
+		// 既能处理规范化 Version 也能处理原始 DirName。
 		if err := i.Uninstall(tool, version, progress); err != nil {
-			return nil, fmt.Errorf("删除 %s@%s 失败: %w", tool, version, err)
+			return nil, fmt.Errorf("删除 %s@%s 失败: %w", tool, matched.Version, err)
 		}
-		progress("已删除: %s@%s", tool, version)
+		progress("已删除: %s@%s", tool, matched.Version)
 	}
 	return plan, nil
 }
@@ -841,11 +1150,91 @@ func (i *defaultInstaller) cleanupTool(tool string, p system.DvmPaths, progress 
 	}
 }
 
+// EnsureBinmapAndShims 实现 Installer 接口的本地补齐方法。
+// 典型调用：dvm use 写好激活状态后，把"之前漏掉的 binmap 映射和 shim 文件"一次性补齐，
+// 这样手动解压的 runtime（非 dvm install 流程）在 use 后也能通过 shim 路由。
+func (i *defaultInstaller) EnsureBinmapAndShims(ctx context.Context, tool, version string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	// 1. 双通道解析真实安装路径（标准路径 或 扫描 Version/DirName）。
+	//    这样即使 state/use 传的是规范化 Version，也能命中前缀目录 jdk-21.0.10。
+	targetPath, resolveErr := i.resolveRuntimeDir(tool, version)
+	if resolveErr != nil {
+		return false, resolveErr
+	}
+
+	// 2. 扫描可执行（复用现有单份实现）。
+	execNames, err := scanExecutables(targetPath)
+	if err != nil {
+		return false, fmt.Errorf("扫描可执行文件失败: %w", err)
+	}
+	if len(execNames) == 0 {
+		return false, nil
+	}
+
+	// 3. 读取 before 快照用于变更计数。
+	shimExistedBefore := map[string]struct{}{}
+	if i.shimManager != nil {
+		if list, lerr := i.shimManager.List(); lerr == nil {
+			for _, n := range list {
+				shimExistedBefore[n] = struct{}{}
+			}
+		}
+	}
+	var bm *binmap.BinMap
+	if i.binmapStore != nil {
+		if loaded, lerr := i.binmapStore.Load(); lerr == nil {
+			bm = loaded
+		} else {
+			bm = &binmap.BinMap{Entries: map[string]string{}}
+		}
+	} else {
+		bm = &binmap.BinMap{Entries: map[string]string{}}
+	}
+
+	binmapAdded := 0
+	shimCreated := 0
+
+	// 4. 对每个 execName：登记 binmap + 生成 shim，同时比对 before 快照计数。
+	sort.Strings(execNames) // 确定性顺序，便于测试对比日志。
+	for _, execName := range execNames {
+		// binmap 侧：若原 Lookup != 当前 tool（或空）→ 算新增。Add 幂等（last-write-wins）。
+		if i.binmapStore != nil {
+			if binmap.Lookup(bm, execName) != tool {
+				binmapAdded++
+			}
+			bm = binmap.Add(bm, execName, tool)
+		}
+		// shim 侧：若 shim 原不存在（不在 List）→ 算新生成。Generate 会重写（幂等）。
+		if i.shimManager != nil {
+			_, existed := shimExistedBefore[execName]
+			if !existed {
+				shimCreated++
+			}
+			if gerr := i.shimManager.Generate(execName); gerr != nil {
+				return false, fmt.Errorf("生成 shim %s 失败: %w", execName, gerr)
+			}
+		}
+	}
+	if i.binmapStore != nil {
+		if serr := i.binmapStore.Save(bm); serr != nil {
+			return false, fmt.Errorf("保存 binmap 失败: %w", serr)
+		}
+	}
+	changed := (binmapAdded + shimCreated) > 0
+	return changed, nil
+}
+
 // scanExecutables 扫描目录下的可执行文件，返回可执行文件名列表（去扩展名）。
 // 扫描范围：根目录直接子文件 + bin/ 子目录文件。
 // 跨平台：Unix 校验可执行位；Windows 取 .exe/.bat/.cmd 后缀。
-// 特殊处理：bin/ 目录下的文件直接视为可执行文件（bin/ 的语义就是存放可执行文件，
-// 避免 zip 解压丢失权限位导致 Unix 上漏识别）。
+//
+// 说明：bin/ 目录历史上"一律视为可执行"，目的是规避 zip 解压丢可执行位 /
+// 发布包使用裸名脚本（如 Maven 的 `bin/mvn`、JDK 早期的 `bin/java` 无扩展名）
+// 带来的漏识别。这个宽松语义要保留，但会把 m2.conf / settings.xml 这类非命令也
+// 注册进 binmap，造成 shim 污染。因此现在加了一层"已知非可执行扩展名黑名单"
+// 过滤，在不影响旧布局兼容的前提下消除污染。
 func scanExecutables(dir string) ([]string, error) {
 	var result []string
 	seen := make(map[string]struct{})
@@ -853,6 +1242,11 @@ func scanExecutables(dir string) ([]string, error) {
 	add := func(name string, skipExecCheck bool, mode os.FileMode) {
 		execName := stripExecExt(name)
 		if execName == "" || execName == "." {
+			return
+		}
+		// bin 目录的 skipExecCheck 兜底：仍要拒绝已知非可执行扩展名，
+		// 避免把 m2.conf / settings.xml 当成可执行注册进 binmap/shims。
+		if skipExecCheck && isLikelyNonExecutableConf(name) {
 			return
 		}
 		if !skipExecCheck && !isExecutable(name, mode) {
@@ -881,7 +1275,8 @@ func scanExecutables(dir string) ([]string, error) {
 		add(e.Name(), false, info.Mode())
 	}
 
-	// 扫描 bin/ 子目录（直接视为可执行文件）。
+	// 扫描 bin/ 子目录：保持历史"目录内文件默认可执行"语义（裸名脚本/丢位 zip
+	// 兜底），但通过 isLikelyNonExecutableConf 过滤 m2.conf 这类配置文件。
 	binDir := filepath.Join(dir, "bin")
 	binEntries, err := os.ReadDir(binDir)
 	if err == nil {
@@ -898,6 +1293,28 @@ func scanExecutables(dir string) ([]string, error) {
 	}
 
 	return result, nil
+}
+
+// isLikelyNonExecutableConf 判定 bin/ 下文件名是否属于"明确不是启动器"的配置/数据文件。
+// 用于在 skipExec=true 的宽松模式下做一层过滤，返回 true 时将跳过该文件。
+// 注意扩展名匹配要和 stripExecExt / isExecutable 的"真正可执行后缀"互斥：
+// .exe / .bat / .cmd 都不在黑名单里，因此照常收录；本列表只放已知的配置/数据后缀。
+func isLikelyNonExecutableConf(name string) bool {
+	lower := strings.ToLower(name)
+	// 黑名单：典型 Maven/JDK/Node/Go/Gradle 等 bin/ 下会出现但不是命令的文件。
+	blacklist := []string{
+		".conf", ".xml", ".yml", ".yaml", ".json", ".properties", ".cfg",
+		".ini", ".txt", ".md", ".policy", ".security", ".java", ".class",
+		".jar", ".dll", ".so", ".dylib", ".pdb", ".lib", ".a", ".o", ".obj",
+		".log", ".tmp", ".bak", ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar",
+		".ps1xml", ".csproj", ".sql", ".gradle", ".kts",
+	}
+	for _, ext := range blacklist {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 // isExecutable 判断文件是否为可执行文件。
@@ -943,6 +1360,117 @@ func hasSubdirectory(dir string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// liftSingleDirWrapper 把解压后"单顶层子目录 + 其它都在里面"的常见发布
+// 结构展开一层。例如 runtimes/jdk/21.0.2/jdk-21.0.2/{bin,lib,...} 提升为
+// runtimes/jdk/21.0.2/{bin,lib,...}。只在目标目录里"有且仅有一个子目录、
+// 且没有任何顶层文件"时才执行，幂等安全。
+//
+// 注意：该单顶层子目录的名字如果本身就是标准发行子目录（如 bin、lib 等），
+// 说明归档已经是"扁平展开"的结构（直接把 bin/ 放在根），不应该再往上搬，
+// 否则会把 bin/ 下的文件错误地移到 targetDir 根目录。
+func liftSingleDirWrapper(targetDir string) error {
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		return fmt.Errorf("读取解压结果目录失败: %w", err)
+	}
+	var singleChild string
+	for _, e := range entries {
+		if e.IsDir() {
+			if singleChild != "" {
+				// 多个子目录，不是单包装结构，不处理。
+				return nil
+			}
+			singleChild = e.Name()
+		} else {
+			// 顶层出现文件，说明已直接展开或非标准包装，不处理。
+			return nil
+		}
+	}
+	if singleChild == "" {
+		return nil
+	}
+	// 若子目录名属于发行版标准子目录集合 → 扁平结构已就位，跳过。
+	if isStandardSubdirName(strings.ToLower(singleChild)) {
+		return nil
+	}
+	wrapperDir := filepath.Join(targetDir, singleChild)
+	wrapped, err := os.ReadDir(wrapperDir)
+	if err != nil {
+		return fmt.Errorf("读取包装子目录失败 %s: %w", wrapperDir, err)
+	}
+	for _, w := range wrapped {
+		src := filepath.Join(wrapperDir, w.Name())
+		dst := filepath.Join(targetDir, w.Name())
+		// 同盘 rename 为原子移动；跨盘（很少见）时回退到 copy+delete。
+		if err := os.Rename(src, dst); err != nil {
+			// 跨卷 / 不同文件系统导致 rename 失败时走 copy 路径。
+			if copyErr := copyRecursive(src, dst); copyErr != nil {
+				return fmt.Errorf("提升包装内容失败 %s -> %s (rename: %v, copy: %w)",
+					src, dst, err, copyErr)
+			}
+			if rmErr := os.RemoveAll(src); rmErr != nil {
+				return fmt.Errorf("移动后删除源 %s 失败: %w", src, rmErr)
+			}
+		}
+	}
+	// wrapperDir 此时应为空
+	if err := os.Remove(wrapperDir); err != nil {
+		return fmt.Errorf("删除空包装目录失败 %s: %w", wrapperDir, err)
+	}
+	return nil
+}
+
+// isStandardSubdirName 判断单顶层目录名是否为常见发行版子目录。这些目录如果
+// 直接作为归档根说明内容已经是扁平结构，不能被 liftSingleDirWrapper 误提升。
+func isStandardSubdirName(name string) bool {
+	switch name {
+	case "bin", "lib", "lib64", "sbin", "share", "include",
+		"doc", "man", "info", "libexec", "src", "pkg",
+		"etc", "var", "usr", "opt":
+		return true
+	}
+	return false
+}
+
+// copyRecursive 复制 src（文件或目录）到 dst。供 liftSingleDirWrapper 在
+// os.Rename 跨卷失败时作为兜底。
+func copyRecursive(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		entries, rerr := os.ReadDir(src)
+		if rerr != nil {
+			return rerr
+		}
+		if merr := os.MkdirAll(dst, 0755); merr != nil {
+			return merr
+		}
+		for _, e := range entries {
+			if cerr := copyRecursive(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); cerr != nil {
+				return cerr
+			}
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = out.ReadFrom(in)
+	return err
 }
 
 // archiveExt 将 archive type 映射为文件扩展名。

@@ -1,0 +1,48 @@
+name: go
+# Go provider — go.dev/dl/ 官方归档，示例版本 1.24.6
+
+versions:
+  "1.24.6":
+    platform:
+      windows-x64:
+        url: https://go.dev/dl/go1.24.6.windows-amd64.zip
+        archive: zip
+        home: go
+        bin:
+          - bin/go.exe
+          - bin/gofmt.exe
+      windows-arm64:
+        url: https://go.dev/dl/go1.24.6.windows-arm64.zip
+        archive: zip
+        home: go
+        bin:
+          - bin/go.exe
+          - bin/gofmt.exe
+      linux-x64:
+        url: https://go.dev/dl/go1.24.6.linux-amd64.tar.gz
+        archive: tar.gz
+        home: go
+        bin:
+          - bin/go
+          - bin/gofmt
+      linux-arm64:
+        url: https://go.dev/dl/go1.24.6.linux-arm64.tar.gz
+        archive: tar.gz
+        home: go
+        bin:
+          - bin/go
+          - bin/gofmt
+      darwin-x64:
+        url: https://go.dev/dl/go1.24.6.darwin-amd64.tar.gz
+        archive: tar.gz
+        home: go
+        bin:
+          - bin/go
+          - bin/gofmt
+      darwin-arm64:
+        url: https://go.dev/dl/go1.24.6.darwin-arm64.tar.gz
+        archive: tar.gz
+        home: go
+        bin:
+          - bin/go
+          - bin/gofmt

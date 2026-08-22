@@ -1,0 +1,38 @@
+name: maven
+# Maven provider — 官方 Apache CDN，示例版本 3.9.16
+#
+# 提示：DVM 支持"分段前缀匹配"自动解析：
+#   dvm install maven@3      → 匹配最高 3.x.y（例：3.9.16）
+#   dvm install maven@3.9    → 匹配最高 3.9.x
+#   dvm install maven@3.9.16 → 精确匹配
+# 因此不需要显式写 "3" / "3.9" 等别名条目。
+
+versions:
+  "3.9.16":
+    platform:
+      windows-x64:
+        url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip
+        # Apache 官方同时提供 sha512 校验；生产环境建议填入。
+        archive: zip
+        home: apache-maven-3.9.16
+        bin:
+          - bin/mvn.cmd
+          - bin/mvnDebug.cmd
+      linux-x64:
+        url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        archive: tar.gz
+        home: apache-maven-3.9.16
+        bin:
+          - bin/mvn
+      darwin-x64:
+        url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        archive: tar.gz
+        home: apache-maven-3.9.16
+        bin:
+          - bin/mvn
+      darwin-arm64:
+        url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        archive: tar.gz
+        home: apache-maven-3.9.16
+        bin:
+          - bin/mvn

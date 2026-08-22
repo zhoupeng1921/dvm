@@ -3,6 +3,7 @@ package runtime
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gitee.com/zhoushouyi/dvm/internal/system"
@@ -38,10 +39,20 @@ func newTestManager(t *testing.T) (*Manager, system.DvmPaths) {
 	return NewManager(paths), p
 }
 
-// createRuntimeDir 在临时 DVM 下创建 runtimes/<tool>/<version> 目录。
+// createRuntimeDir 在临时 DVM 下创建 runtimes/<tool>/<version> 目录（标准产物形式，DirName==version）。
 func createRuntimeDir(t *testing.T, p system.DvmPaths, tool, version string) {
 	t.Helper()
 	dir := p.RuntimePath(tool, version)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("MkdirAll(%s) 失败: %v", dir, err)
+	}
+}
+
+// createRuntimeDirByDirName 按任意 dirName 直接创建 runtimes/<tool>/<dirName>/ 目录，
+// 用于模拟"手动解压带 <tool>- 前缀的目录名"场景（DirName != 规范化 Version）。
+func createRuntimeDirByDirName(t *testing.T, p system.DvmPaths, tool, dirName string) {
+	t.Helper()
+	dir := filepath.Join(p.Runtimes, tool, dirName)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatalf("MkdirAll(%s) 失败: %v", dir, err)
 	}
@@ -203,5 +214,177 @@ func TestManager_PathsError(t *testing.T) {
 	}
 	if _, err := m.Exists("jdk", "21"); err == nil {
 		t.Error("Exists 期望返回错误，但返回 nil")
+	}
+}
+
+// -------- Task 1 新单测：版本规范化 + DirName + Exists 双通道 --------
+
+func TestNormalizeVersion(t *testing.T) {
+	cases := []struct {
+		tool    string
+		dirName string
+		want    string
+	}{
+		// 纯 version：不变
+		{"jdk", "21.0.10", "21.0.10"},
+		// 剥 <tool>- 前缀（大小写精确）
+		{"jdk", "jdk-21.0.10", "21.0.10"},
+		// 大小写不敏感剥前缀
+		{"jdk", "JDK-17.0.20", "17.0.20"},
+		{"JDK", "jdk-11", "11"},
+		// 非该 tool 的前缀（如 graalvm- 放到 jdk 下）：不剥
+		{"jdk", "graalvm-17", "graalvm-17"},
+		// 空结果回退：刚好 "<tool>-"
+		{"jdk", "jdk-", "jdk-"},
+		{"jdk", "JDK-", "JDK-"},
+		// 其它场景：空参原样
+		{"", "21", "21"},
+		{"jdk", "", ""},
+	}
+	for _, c := range cases {
+		got := normalizeVersion(c.tool, c.dirName)
+		if got != c.want {
+			t.Errorf("normalizeVersion(%q,%q)=%q, want %q", c.tool, c.dirName, got, c.want)
+		}
+	}
+}
+
+func TestManager_Scan_PrefixedDirName(t *testing.T) {
+	m, p := newTestManager(t)
+	// 混合场景：同 tool 下既有标准产物也有带前缀的产物。
+	createRuntimeDir(t, p, "jdk", "21.0.2")
+	createRuntimeDirByDirName(t, p, "jdk", "jdk-21.0.10")
+	createRuntimeDirByDirName(t, p, "jdk", "JDK-17.0.20")
+	createRuntimeDirByDirName(t, p, "jdk", "jdk-") // 空结果回退
+
+	items, err := m.Scan("jdk")
+	if err != nil {
+		t.Fatalf("Scan 错误: %v", err)
+	}
+	if len(items) != 4 {
+		t.Fatalf("Scan 返回 %d 项, want 4", len(items))
+	}
+	checks := map[string]struct {
+		wantVersion string
+		wantDirName string
+	}{
+		"21.0.2":   {wantVersion: "21.0.2", wantDirName: "21.0.2"},
+		"21.0.10":  {wantVersion: "21.0.10", wantDirName: "jdk-21.0.10"},
+		"17.0.20":  {wantVersion: "17.0.20", wantDirName: "JDK-17.0.20"},
+		"jdk-":     {wantVersion: "jdk-", wantDirName: "jdk-"},
+	}
+	gotVersions := map[string]Runtime{}
+	for _, r := range items {
+		if r.Tool != "jdk" {
+			t.Errorf("Runtime Tool=%q, want jdk", r.Tool)
+		}
+		if r.DirName == "" {
+			t.Errorf("DirName 不应为空 (Version=%q)", r.Version)
+		}
+		// Path 末尾应匹配 DirName（真正定位到目录）。
+		if filepath.Base(r.Path) != r.DirName {
+			t.Errorf("Runtime Path=%q 末尾 != DirName=%q", r.Path, r.DirName)
+		}
+		// 磁盘上真的存在。
+		if _, staterr := os.Stat(r.Path); staterr != nil {
+			t.Errorf("Runtime Path=%q 不存在: %v", r.Path, staterr)
+		}
+		gotVersions[r.Version] = r
+	}
+	for v, want := range checks {
+		r, ok := gotVersions[v]
+		if !ok {
+			t.Errorf("Scan 缺失 Version=%q", v)
+			continue
+		}
+		if r.DirName != want.wantDirName {
+			t.Errorf("Version=%q 的 DirName=%q, want %q", v, r.DirName, want.wantDirName)
+		}
+	}
+}
+
+func TestManager_Exists_DualChannel(t *testing.T) {
+	m, p := newTestManager(t)
+	// 标准 install 形式：RuntimePath == version dir
+	createRuntimeDir(t, p, "jdk", "21.0.2")
+	// 手动解压前缀形式
+	createRuntimeDirByDirName(t, p, "jdk", "jdk-21.0.10")
+
+	cases := []struct {
+		name    string
+		tool    string
+		version string
+		want    bool
+	}{
+		{"pure_fastpath", "jdk", "21.0.2", true},
+		{"prefix_fallback", "jdk", "21.0.10", true},
+		{"nope", "jdk", "11", false},
+		{"nope_tool", "py", "3", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := m.Exists(tc.tool, tc.version)
+			if err != nil {
+				t.Fatalf("Exists err=%v", err)
+			}
+			if got != tc.want {
+				t.Errorf("Exists(%s,%s)=%v want %v", tc.tool, tc.version, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestScan_NormalizeConflict 验证 T6 规范化冲突检测：同 tool 下两个不同 DirName
+// 剥前缀后得到相同 Version 时，Scan 返回错误（不是默默去重）。
+func TestScan_NormalizeConflict(t *testing.T) {
+	tmp := t.TempDir()
+	base := filepath.Join(tmp, ".dvm", "runtimes", "jdk")
+	if err := os.MkdirAll(filepath.Join(base, "21.0.10"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "jdk-21.0.10"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	// 再加一个不冲突的 17，确认 17 不干扰冲突检测。
+	if err := os.MkdirAll(filepath.Join(base, "17"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	mgr := NewManager(paths)
+
+	list, err := mgr.Scan("jdk")
+	if err == nil {
+		t.Fatalf("Scan 规范化冲突时应报错，got list=%v", list)
+	}
+	if !strings.Contains(err.Error(), "21.0.10") || !strings.Contains(err.Error(), "jdk-21.0.10") {
+		t.Errorf("错误信息应包含两个冲突目录名: %v", err)
+	}
+	if !strings.Contains(err.Error(), "规范化版本冲突") {
+		t.Errorf("错误信息应包含 '规范化版本冲突': %v", err)
+	}
+}
+
+// TestScan_NoConflict_IdenticalDirNames 验证：同一 DirName 重复出现只可能是 FS 故障
+// （Dir.ReadDir 不可能重复返回同 Name 条目）；空列表 / 单元素 / 不同 Version 时不报错。
+func TestScan_NoConflictVariants(t *testing.T) {
+	tmp := t.TempDir()
+	base := filepath.Join(tmp, ".dvm", "runtimes", "jdk")
+	if err := os.MkdirAll(filepath.Join(base, "jdk-21.0.10"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(base, "17.0.20"), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	mgr := NewManager(paths)
+	list, err := mgr.Scan("jdk")
+	if err != nil {
+		t.Fatalf("正常情况 Scan 不应报错: %v", err)
+	}
+	if len(list) != 2 {
+		t.Errorf("Scan 返回 %d 项，want 2", len(list))
 	}
 }

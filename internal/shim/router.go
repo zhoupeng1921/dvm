@@ -6,8 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"gitee.com/zhoushouyi/dvm/internal/binmap"
+	runtimelib "gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
@@ -92,46 +94,122 @@ func (r *defaultRouter) Route(progName string, args []string) (int, error) {
 	return r.exec(binPath, args)
 }
 
-// findRuntimeBinary 在 runtimes/<tool>/<version>/ 下查找名为 execName 的可执行文件。
-// 查找顺序：先 <root>/<execName>[.exe]，再 <root>/bin/<execName>[.exe]。
-// 找不到返回错误。
+// findRuntimeBinary 在 runtimes 下查找名为 execName 的可执行文件。
+// 查找顺序：
+//  1. 标准目录 p.RuntimePath(tool, version) 下先找 <execName>[.exe] / bin/<execName>[.exe]（dvm install 产物）。
+//  2. 若找不到，回退扫描该 tool 下全部已安装版本，按"规范化 Version == version"找到真实 Path，
+//     再重复上述候选路径搜索（兼容手动解压的 <tool>-<version> 前缀目录名）。
+// 双通道语义与 runtime.Manager.Exists 保持一致。
 func findRuntimeBinary(p system.DvmPaths, tool, version, execName string) (string, error) {
-	root := p.RuntimePath(tool, version)
-	candidates := candidateBinaryPaths(root, execName)
-	for _, c := range candidates {
-		info, err := os.Stat(c)
-		if err != nil {
-			continue
+	roots := make([]string, 0, 2)
+	roots = append(roots, p.RuntimePath(tool, version))
+
+	// 回退：扫描已安装 runtimes，用规范化 Version 或 DirName 找到真实路径。
+	if mgr := runtimelib.NewManager(newStaticPathsResolver(p)); mgr != nil {
+		if list, err := mgr.Scan(tool); err == nil {
+			for _, r := range list {
+				if r.Version == version || r.DirName == version {
+					if r.Path != roots[0] {
+						roots = append(roots, r.Path)
+					}
+					break
+				}
+			}
 		}
-		if info.IsDir() {
-			continue
-		}
-		// Unix 上校验可执行位；Windows 上文件存在即可（PATHEXT 由 shell 处理）。
-		if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
-			continue
-		}
-		return c, nil
 	}
-	return "", fmt.Errorf("未在 %s 找到可执行文件 %s", root, execName)
+
+	for _, root := range roots {
+		candidates := candidateBinaryPaths(root, execName)
+		for _, c := range candidates {
+			info, err := os.Stat(c)
+			if err != nil {
+				continue
+			}
+			if info.IsDir() {
+				continue
+			}
+			if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+				continue
+			}
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("未在 %s 找到可执行文件 %s", roots[0], execName)
+}
+
+// staticPathsResolver 把现成的 DvmPaths 包一层，供 runtime.Manager 使用。
+// shim 路由本身已经拿到 DvmPaths，不需要再走 HomeResolver。
+type staticPathsResolver struct {
+	paths system.DvmPaths
+}
+
+func newStaticPathsResolver(p system.DvmPaths) system.PathsResolver {
+	return &staticPathsResolver{paths: p}
+}
+
+func (r *staticPathsResolver) Paths() (system.DvmPaths, error) {
+	return r.paths, nil
 }
 
 // candidateBinaryPaths 返回候选可执行文件路径（按优先级排序）。
+//
+// 查找范围：
+//   - 根目录 与 bin/ 子目录（两种常见发布布局）
+//   - Windows 上按优先级依次尝试：<execName>.exe（PE）→ <execName>.cmd（批处理）
+//     → <execName>.bat（旧批处理）→ 原始名（兼容 zip 里带了无扩展名脚本的情况）
+//   - Unix 上先用原始名（可执行位），再补一次带 .exe（偶发的 Windows 残留命名）
+//
+// 这样 mvn / gradlew / python 等脚本（.cmd / .bat / extensionless）
+// 都能在 runtimes/<tool>/<version>/bin/ 下正确命中，解决
+// 「mvn.cmd 存在但路由报找不到 mvn」的问题。
 func candidateBinaryPaths(root, execName string) []string {
-	name := execName
+	var bases []string
 	if runtime.GOOS == "windows" {
-		name = execName + ".exe"
+		bases = []string{
+			execName + ".exe",
+			execName + ".cmd",
+			execName + ".bat",
+			execName,
+		}
+	} else {
+		bases = []string{
+			execName,
+			execName + ".exe",
+		}
 	}
-	return []string{
-		filepath.Join(root, name),
-		filepath.Join(root, "bin", name),
+	// 先搜索根目录，再搜索 bin/；每个目录内按 bases 优先级。
+	result := make([]string, 0, len(bases)*2)
+	for _, b := range bases {
+		result = append(result, filepath.Join(root, b))
 	}
+	for _, b := range bases {
+		result = append(result, filepath.Join(root, "bin", b))
+	}
+	return result
 }
 
 // defaultExec 是 ExecFunc 的默认实现。
 // 用 exec.Command 透传 stdio（syscall.Exec 在 Go 运行时下不够稳健）。
+// Windows 上对 .cmd / .bat 批处理走 "cmd.exe /c" 启动，因为它们不是 PE 文件，
+// 直接 CreateProcess 会报 %1 is not a valid Win32 application。
 // 返回进程退出码。
 func defaultExec(path string, args []string) (int, error) {
-	cmd := exec.Command(path, args...)
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		lower := strings.ToLower(path)
+		if strings.HasSuffix(lower, ".cmd") || strings.HasSuffix(lower, ".bat") {
+			// /C 执行并退出；把原 path 和原 args 作为一条完整命令拼接在 /C 后面，
+			// 批处理自身会处理参数（比如 mvn.cmd -version 里的 -version）。
+			full := make([]string, 0, len(args)+3)
+			full = append(full, "/D", "/E:ON", "/V:OFF", "/C", path)
+			full = append(full, args...)
+			cmd = exec.Command("cmd.exe", full...)
+		} else {
+			cmd = exec.Command(path, args...)
+		}
+	} else {
+		cmd = exec.Command(path, args...)
+	}
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

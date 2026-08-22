@@ -31,6 +31,11 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("读取配置文件失败: %w", err)
 	}
+	// provider_paths 可能在旧配置中未定义；viper.GetStringSlice 未定义时返回 []string{}。
+	providerPaths := v.GetStringSlice("registry.provider_paths")
+	if providerPaths == nil {
+		providerPaths = []string{}
+	}
 	return &Config{
 		Paths: PathsConfig{
 			Runtimes: v.GetString("paths.runtimes"),
@@ -38,7 +43,9 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			Cache:    v.GetString("paths.cache"),
 		},
 		Registry: RegistryConfig{
-			URL: v.GetString("registry.url"),
+			URL:            v.GetString("registry.url"),
+			ProviderPaths:  providerPaths,
+			EntrypointYAML: v.GetString("registry.entrypoint_yaml"),
 		},
 	}, nil
 }
@@ -52,6 +59,13 @@ func (l *viperLoader) Save(configFile string, cfg *Config) error {
 	v.Set("paths.shims", cfg.Paths.Shims)
 	v.Set("paths.cache", cfg.Paths.Cache)
 	v.Set("registry.url", cfg.Registry.URL)
+	// 避免序列化 nil；统一用非 nil 切片保证 roundtrip 后长度一致。
+	pp := cfg.Registry.ProviderPaths
+	if pp == nil {
+		pp = []string{}
+	}
+	v.Set("registry.provider_paths", pp)
+	v.Set("registry.entrypoint_yaml", cfg.Registry.EntrypointYAML)
 
 	// viper 的 WriteConfigAs 要求父目录存在。
 	dir := filepath.Dir(configFile)

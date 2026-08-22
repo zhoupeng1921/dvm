@@ -1,0 +1,60 @@
+name: node
+# Node.js provider — nodejs.org 官方二进制归档，示例版本 LTS v20.17.0
+#
+# 提示：DVM 支持"分段前缀匹配"自动解析：
+#   dvm install node@20        → 匹配最高 20.x.y
+#   dvm install node@20.17     → 匹配最高 20.17.x
+#   dvm install node@20.17.0   → 精确匹配
+# 因此不需要显式写 "20" 等别名条目。
+
+versions:
+  "20.17.0":
+    platform:
+      windows-x64:
+        url: https://nodejs.org/dist/v20.17.0/win-x64/node-v20.17.0-win-x64.zip
+        archive: zip
+        home: node-v20.17.0-win-x64
+        bin:
+          - node.exe
+          - npm.cmd
+          - npx.cmd
+      windows-arm64:
+        url: https://nodejs.org/dist/v20.17.0/win-arm64/node-v20.17.0-win-arm64.zip
+        archive: zip
+        home: node-v20.17.0-win-arm64
+        bin:
+          - node.exe
+          - npm.cmd
+          - npx.cmd
+      linux-x64:
+        url: https://nodejs.org/dist/v20.17.0/node-v20.17.0-linux-x64.tar.xz
+        archive: tar.xz
+        home: node-v20.17.0-linux-x64
+        bin:
+          - bin/node
+          - bin/npm
+          - bin/npx
+      linux-arm64:
+        url: https://nodejs.org/dist/v20.17.0/node-v20.17.0-linux-arm64.tar.xz
+        archive: tar.xz
+        home: node-v20.17.0-linux-arm64
+        bin:
+          - bin/node
+          - bin/npm
+          - bin/npx
+      darwin-x64:
+        url: https://nodejs.org/dist/v20.17.0/node-v20.17.0-darwin-x64.tar.gz
+        archive: tar.gz
+        home: node-v20.17.0-darwin-x64
+        bin:
+          - bin/node
+          - bin/npm
+          - bin/npx
+      darwin-arm64:
+        url: https://nodejs.org/dist/v20.17.0/node-v20.17.0-darwin-arm64.tar.gz
+        archive: tar.gz
+        home: node-v20.17.0-darwin-arm64
+        bin:
+          - bin/node
+          - bin/npm
+          - bin/npx

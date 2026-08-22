@@ -22,6 +22,87 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Registry.URL != "" {
 		t.Errorf("DefaultConfig().Registry.URL = %q, want empty (规则 8)", cfg.Registry.URL)
 	}
+	// TR-1.1: 新增字段默认值必须为空。
+	if cfg.Registry.ProviderPaths == nil || len(cfg.Registry.ProviderPaths) != 0 {
+		t.Errorf("DefaultConfig().Registry.ProviderPaths = %#v, want 空切片", cfg.Registry.ProviderPaths)
+	}
+	if cfg.Registry.EntrypointYAML != "" {
+		t.Errorf("DefaultConfig().Registry.EntrypointYAML = %q, want 空串", cfg.Registry.EntrypointYAML)
+	}
+}
+
+// TR-1.2: ProviderPaths + EntrypointYAML Save/Load 往返一致。
+func TestLoader_SaveRoundTrip_ProviderPaths(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "config.toml")
+	loader := NewLoader()
+
+	cfg := &Config{
+		Paths: PathsConfig{Runtimes: "runtimes", Shims: "shims", Cache: "cache"},
+		Registry: RegistryConfig{
+			URL:            "https://example.org/manifest.toml",
+			ProviderPaths:  []string{"./registry", "/tmp/p"},
+			EntrypointYAML: "https://example.org/index.yaml",
+		},
+	}
+	if err := loader.Save(cfgFile, cfg); err != nil {
+		t.Fatalf("Save 失败: %v", err)
+	}
+	loaded, err := loader.Load(cfgFile)
+	if err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	if loaded.Registry.URL != cfg.Registry.URL {
+		t.Errorf("URL = %q want %q", loaded.Registry.URL, cfg.Registry.URL)
+	}
+	if len(loaded.Registry.ProviderPaths) != len(cfg.Registry.ProviderPaths) {
+		t.Fatalf("ProviderPaths len=%d want %d (%v)",
+			len(loaded.Registry.ProviderPaths), len(cfg.Registry.ProviderPaths), loaded.Registry.ProviderPaths)
+	}
+	for i := range cfg.Registry.ProviderPaths {
+		if loaded.Registry.ProviderPaths[i] != cfg.Registry.ProviderPaths[i] {
+			t.Errorf("ProviderPaths[%d]=%q want %q",
+				i, loaded.Registry.ProviderPaths[i], cfg.Registry.ProviderPaths[i])
+		}
+	}
+	if loaded.Registry.EntrypointYAML != cfg.Registry.EntrypointYAML {
+		t.Errorf("EntrypointYAML = %q want %q", loaded.Registry.EntrypointYAML, cfg.Registry.EntrypointYAML)
+	}
+}
+
+// TR-1.3: 旧 config（仅有 registry.url，无 provider_paths / entrypoint_yaml 字段）加载后应返回空，不报错。
+func TestViperLoader_LegacyConfigWithoutProviderFields(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "config.toml")
+	// 故意写一个"老版本"TOML 文本：只有 paths + registry.url
+	legacy := `
+[paths]
+runtimes = "runtimes"
+shims = "shims"
+cache = "cache"
+
+[registry]
+url = "https://example.org/manifest.toml"
+`
+	if err := os.WriteFile(cfgFile, []byte(legacy), 0644); err != nil {
+		t.Fatalf("WriteFile 失败: %v", err)
+	}
+	loader := NewLoader()
+	loaded, err := loader.Load(cfgFile)
+	if err != nil {
+		t.Fatalf("Load legacy config 失败: %v", err)
+	}
+	if loaded.Registry.URL != "https://example.org/manifest.toml" {
+		t.Errorf("URL = %q want original", loaded.Registry.URL)
+	}
+	if loaded.Registry.ProviderPaths == nil {
+		t.Errorf("ProviderPaths 应为非 nil 空切片，实际 nil")
+	} else if len(loaded.Registry.ProviderPaths) != 0 {
+		t.Errorf("ProviderPaths 长度 = %d want 0", len(loaded.Registry.ProviderPaths))
+	}
+	if loaded.Registry.EntrypointYAML != "" {
+		t.Errorf("EntrypointYAML = %q want 空", loaded.Registry.EntrypointYAML)
+	}
 }
 
 func TestViperLoader_SaveAndLoad(t *testing.T) {

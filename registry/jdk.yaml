@@ -1,0 +1,61 @@
+name: jdk
+# JDK provider 示例（DVM registry/jdk.yaml）
+# 不绑定任何发行商：一份 provider 里可以有 Oracle / Temurin / OpenJDK 等任意版本。
+#
+# 提示：DVM 支持"分段前缀匹配"自动解析：
+#   dvm install jdk@21       → 匹配最高 21.x.y
+#   dvm install jdk@21.0     → 匹配最高 21.0.x
+#   dvm install jdk@21.0.10  → 精确匹配
+# 因此不需要显式写 "21" / "17" 等别名条目。
+
+versions:
+  "21.0.10":
+    platform:
+      windows-x64:
+        # Eclipse Temurin 21.0.10+9（稳定，GitHub Release）
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.10_9.zip
+        # sha256 可选；生产环境建议填入官方 checksum，留空会在下载后打印 WARN 并跳过校验。
+        archive: zip
+        home: .
+        bin:
+          - bin/java.exe
+          - bin/javac.exe
+      linux-x64:
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.10_9.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - bin/java
+          - bin/javac
+      darwin-x64:
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_mac_hotspot_21.0.10_9.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - Contents/Home/bin/java
+          - Contents/Home/bin/javac
+      darwin-arm64:
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.10_9.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - Contents/Home/bin/java
+          - Contents/Home/bin/javac
+
+  "17.0.12":
+    platform:
+      windows-x64:
+        # Eclipse Temurin 17.0.12+7
+        url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.12%2B7/OpenJDK17U-jdk_x64_windows_hotspot_17.0.12_7.zip
+        archive: zip
+        home: .
+        bin:
+          - bin/java.exe
+          - bin/javac.exe
+      linux-x64:
+        url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.12%2B7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.12_7.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - bin/java
+          - bin/javac

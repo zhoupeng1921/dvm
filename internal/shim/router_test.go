@@ -267,6 +267,127 @@ func TestFindRuntimeBinary_FindsInBin(t *testing.T) {
 	}
 }
 
+// TestFindRuntimeBinary_PrefixedDirFallbacks 验证当 state 中版本为"去前缀"的
+// 规范化版本（如 21.0.10），但真实目录是 tool- 前缀形式（jdk-21.0.10）时，
+// findRuntimeBinary 会回退 Scan 找到真实 Path 并定位可执行文件。
+func TestFindRuntimeBinary_PrefixedDirFallbacks(t *testing.T) {
+	tmp := t.TempDir()
+	p := system.DvmPaths{Runtimes: tmp}
+	// 真实目录：runtimes/jdk/jdk-21.0.10/bin/java(.exe)
+	dir := filepath.Join(p.Runtimes, "jdk", "jdk-21.0.10", "bin")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("MkdirAll %s 失败: %v", dir, err)
+	}
+	name := "java"
+	if isWindows() {
+		name = "java.exe"
+	}
+	want := filepath.Join(dir, name)
+	if err := os.WriteFile(want, []byte("x"), 0755); err != nil {
+		t.Fatalf("WriteFile %s 失败: %v", want, err)
+	}
+
+	got, err := findRuntimeBinary(p, "jdk", "21.0.10", "java")
+	if err != nil {
+		t.Fatalf("findRuntimeBinary 失败: %v", err)
+	}
+	if got != want {
+		t.Errorf("got = %q, want %q", got, want)
+	}
+}
+
+// TestFindRuntimeBinary_FindsCmdInBin 验证 Maven 这类"发布包里是 bin/<name>.cmd / .bat"
+// 的工具，shim 路由能正确命中 <execName>.cmd（而不是只找 <execName>.exe）。
+// 同时优先级断言：.exe 存在时优先用 .exe；否则回退 .cmd。
+func TestFindRuntimeBinary_FindsCmdInBin(t *testing.T) {
+	tmp := t.TempDir()
+	p := system.DvmPaths{Runtimes: tmp}
+	root := p.RuntimePath("maven", "3.9.16")
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatalf("MkdirAll %s 失败: %v", binDir, err)
+	}
+
+	// 先写 mvn.cmd（对应 Apache Maven 的实际布局）。
+	cmdPath := filepath.Join(binDir, "mvn.cmd")
+	if err := os.WriteFile(cmdPath, []byte("@echo off\r\n"), 0755); err != nil {
+		t.Fatalf("WriteFile mvn.cmd 失败: %v", err)
+	}
+	// 再写一个与真实运行无关的 m2.conf，确保路由不会把它误当作可执行。
+	confPath := filepath.Join(binDir, "m2.conf")
+	if err := os.WriteFile(confPath, []byte("main is org..."), 0644); err != nil {
+		t.Fatalf("WriteFile m2.conf 失败: %v", err)
+	}
+
+	got, err := findRuntimeBinary(p, "maven", "3.9.16", "mvn")
+	if err != nil {
+		t.Fatalf("findRuntimeBinary mvn 失败: %v", err)
+	}
+	if got != cmdPath {
+		t.Errorf("mvn resolved path = %q, want %q", got, cmdPath)
+	}
+
+	// 现在再创建 mvn.exe（优先级高于 .cmd），确保优先命中 .exe。
+	exePath := filepath.Join(binDir, "mvn.exe")
+	if err := os.WriteFile(exePath, []byte("pe"), 0755); err != nil {
+		t.Fatalf("WriteFile mvn.exe 失败: %v", err)
+	}
+	got2, err := findRuntimeBinary(p, "maven", "3.9.16", "mvn")
+	if err != nil {
+		t.Fatalf("findRuntimeBinary mvn (exe+cmd) 失败: %v", err)
+	}
+	if got2 != exePath {
+		t.Errorf("mvn should prefer .exe, got = %q, want %q", got2, exePath)
+	}
+}
+
+// TestCandidateBinaryPaths_Order 核对 Windows 下候选路径顺序与扩展集合，
+// 防止后续重构回退"只查 .exe"的旧行为。
+func TestCandidateBinaryPaths_Order(t *testing.T) {
+	root := filepath.FromSlash("/tmp/runtime")
+	got := candidateBinaryPaths(root, "mvn")
+
+	containsAnyExt := func(bases []string, needle string) bool {
+		for _, b := range bases {
+			if filepath.Base(b) == needle {
+				return true
+			}
+		}
+		return false
+	}
+
+	if runtime.GOOS == "windows" {
+		// 必须覆盖 .exe / .cmd / .bat / bare 四档扩展名。
+		for _, want := range []string{"mvn.exe", "mvn.cmd", "mvn.bat", "mvn"} {
+			if !containsAnyExt(got, want) {
+				t.Errorf("candidate missing %q in Windows mode, got = %v", want, got)
+			}
+		}
+		// 顺序：根目录 mvn.exe 应排在 bin/mvn.cmd 之前（先根目录后 bin 目录）。
+		rootIdx, binIdx := -1, -1
+		for i, p := range got {
+			if p == filepath.Join(root, "mvn.exe") {
+				rootIdx = i
+			}
+			if p == filepath.Join(root, "bin", "mvn.cmd") {
+				binIdx = i
+			}
+		}
+		if rootIdx == -1 || binIdx == -1 {
+			t.Fatalf("expected markers missing, got = %v", got)
+		}
+		if rootIdx >= binIdx {
+			t.Errorf("root candidates should precede bin candidates; order = %v", got)
+		}
+	} else {
+		for _, want := range []string{"mvn", "mvn.exe"} {
+			if !containsAnyExt(got, want) {
+				t.Errorf("candidate missing %q in Unix mode, got = %v", want, got)
+			}
+		}
+	}
+}
+
 // errHomeShimSentinel 是测试哨兵错误。
 var errHomeShimSentinel = errors.New("sentinel home error for shim test")
 

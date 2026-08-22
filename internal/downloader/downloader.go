@@ -1,21 +1,50 @@
+// Package downloader 提供 HTTP 下载与 sha256/sha512 校验抽象。
+//
+// 所有下载 URL 均由调用方传入（来自 registry manifest 运行时数据），
+// 本包绝不硬编码任何 URL（AI_RULES 规则 8）。
 package downloader
 
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
-// Downloader 负责下载文件并校验 sha256。
+// ProgressEvent 描述下载进度事件。
+// 当 Kind == "data" 时，Written / Total 字段有效；
+// Kind == "verify-skip" 表示未提供哈希，校验已跳过；
+// Kind == "verify-ok" 表示哈希校验通过；
+// Kind == "verify-fail" 表示哈希校验失败。
+type ProgressEvent struct {
+	Kind    string
+	Written int64
+	Total   int64
+	Algo    string
+	WantHex string
+	GotHex  string
+}
+
+// ProgressCallback 接收安装过程中进度事件；调用方负责过滤/渲染。
+// 实现必须幂等且无阻塞副作用；为 nil 表示忽略事件。
+type ProgressCallback func(ev ProgressEvent)
+
+// Downloader 负责下载文件并校验 checksum。
+// 支持 sha256 与 sha512；未提供哈希时跳过校验（仍落盘），但发出 verify-skip 事件。
 type Downloader interface {
-	// Download 下载 url 内容到 dest 路径，并校验 sha256。
-	// 校验失败返回错误并删除 dest。
-	// dest 父目录必须已存在（由调用方保证）。
-	Download(ctx context.Context, url, sha256Hex, dest string) error
+	// Download 从 url 下载到 dest。
+	// algo: "" / "sha256" → SHA-256；"sha512" → SHA-512；其他值返回错误。
+	// checksumHex 为空则跳过校验，并通过 cb 发送 verify-skip 事件。
+	// total（Content-Length）未知时传 -1，cb 中 Total 也会为 -1。
+	Download(ctx context.Context, url, checksumHex, algo, dest string, cb ProgressCallback) error
 }
 
 // httpDownloader 是 Downloader 的默认实现。
@@ -29,9 +58,60 @@ func NewDownloader(client HTTPClient) Downloader {
 	return &httpDownloader{client: client}
 }
 
-// Download 流式下载到临时文件，校验 sha256 后 rename 到 dest。
-// 失败时清理临时文件，避免半写入状态。
-func (d *httpDownloader) Download(ctx context.Context, url, sha256Hex, dest string) error {
+// NewHash 根据 algo 返回对应的 hash.Hash；未传 algo 默认 sha256。
+// 返回 (hash, normalizedAlgo, error)。normalizedAlgo 用于日志打印。
+func NewHash(algo string) (hash.Hash, string, error) {
+	switch strings.ToLower(strings.TrimSpace(algo)) {
+	case "", "sha256":
+		return sha256.New(), "sha256", nil
+	case "sha512":
+		return sha512.New(), "sha512", nil
+	default:
+		return nil, "", fmt.Errorf("不支持的 hash 算法: %q（仅支持 sha256, sha512）", algo)
+	}
+}
+
+// VerifyFile 纯函数：对已存在的文件按指定算法做 hash 校验。
+// checksumHex 为空时跳过，返回 skipped=true, err=nil。
+// algo 为空默认 sha256。
+func VerifyFile(path, checksumHex, algo string) (skipped bool, err error) {
+	if strings.TrimSpace(checksumHex) == "" {
+		return true, nil
+	}
+	h, normalized, err := NewHash(algo)
+	if err != nil {
+		return false, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, fmt.Errorf("打开文件失败: %w", err)
+	}
+	defer f.Close()
+	if _, err := io.Copy(h, f); err != nil {
+		return false, fmt.Errorf("读取文件失败: %w", err)
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	if !strings.EqualFold(got, strings.TrimSpace(checksumHex)) {
+		return false, fmt.Errorf("%s 校验失败: got %s, want %s", normalized, got, strings.TrimSpace(checksumHex))
+	}
+	return false, nil
+}
+
+const (
+	progressMinInterval = 500 * time.Millisecond
+	progressMinBytes    = 1024 * 1024 // 1 MiB
+)
+
+// Download 流式下载到临时文件，校验 hash 后 rename 到 dest。
+// cb 可以为 nil；否则会在每次下载阈值跨越时发出 ProgressEvent。
+func (d *httpDownloader) Download(ctx context.Context, url, checksumHex, algo, dest string, cb ProgressCallback) error {
+	send := func(ev ProgressEvent) {
+		if cb == nil {
+			return
+		}
+		defer func() { _ = recover() }() // 避免恶意 panicking cb 污染下载
+		cb(ev)
+	}
 	resp, err := d.client.Get(ctx, url)
 	if err != nil {
 		return fmt.Errorf("下载失败: %w", err)
@@ -41,7 +121,16 @@ func (d *httpDownloader) Download(ctx context.Context, url, sha256Hex, dest stri
 		return fmt.Errorf("下载失败: HTTP %d", resp.StatusCode)
 	}
 
+	h, _, err := NewHash(algo)
+	if err != nil {
+		return err
+	}
+	noVerify := strings.TrimSpace(checksumHex) == ""
+
 	// 写入临时文件（同目录，保证 rename 同分区原子）。
+	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+		return fmt.Errorf("创建缓存目录失败: %w", err)
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".dvm-dl-*")
 	if err != nil {
 		return fmt.Errorf("创建临时文件失败: %w", err)
@@ -52,24 +141,81 @@ func (d *httpDownloader) Download(ctx context.Context, url, sha256Hex, dest stri
 		_ = os.Remove(tmpPath)
 	}
 
-	hasher := sha256.New()
-	// 同时写入文件与 hasher：io.MultiWriter 保证流式校验，不重复读。
-	if _, err := io.Copy(io.MultiWriter(tmp, hasher), resp.Body); err != nil {
-		cleanup()
-		return fmt.Errorf("写入失败: %w", err)
+	total := resp.ContentLength // -1 表示未知
+	var written int64
+	lastSend := time.Now()
+	lastPercent := int64(-1)
+
+	buf := make([]byte, 64*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			cleanup()
+			return fmt.Errorf("下载被取消: %w", err)
+		}
+		nr, rerr := resp.Body.Read(buf)
+		if nr > 0 {
+			if _, werr := tmp.Write(buf[:nr]); werr != nil {
+				cleanup()
+				return fmt.Errorf("写入临时文件失败: %w", werr)
+			}
+			// 若要求校验：同步写入 hasher（与 io.MultiWriter 等价，但便于细粒度控制）
+			if !noVerify {
+				if _, herr := h.Write(buf[:nr]); herr != nil {
+					cleanup()
+					return fmt.Errorf("hash 更新失败: %w", herr)
+				}
+			}
+			written += int64(nr)
+
+			// 进度回调：按 (字节阈值 || 时间阈值 || 百分比跳变) 发送，避免刷屏。
+			var pct int64 = -1
+			if total > 0 {
+				pct = written * 100 / total
+			}
+			shouldSend := (written%progressMinBytes == 0) ||
+				time.Since(lastSend) >= progressMinInterval ||
+				(pct >= 0 && pct != lastPercent)
+			if shouldSend && written > 0 {
+				lastSend = time.Now()
+				if pct >= 0 {
+					lastPercent = pct
+				}
+				send(ProgressEvent{Kind: "data", Written: written, Total: total})
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			cleanup()
+			return fmt.Errorf("读取下载流失败: %w", rerr)
+		}
 	}
 	if err := tmp.Close(); err != nil {
+		cleanup()
 		return fmt.Errorf("关闭临时文件失败: %w", err)
 	}
+	// 至少发一次 final（即使 total 未知），保证调用方知道下载完成。
+	send(ProgressEvent{Kind: "data", Written: written, Total: total})
 
-	// sha256 校验。
-	got := hex.EncodeToString(hasher.Sum(nil))
-	if got != sha256Hex {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("sha256 校验失败: got %s, want %s", got, sha256Hex)
+	if noVerify {
+		send(ProgressEvent{Kind: "verify-skip"})
+	} else {
+		got := hex.EncodeToString(h.Sum(nil))
+		want := strings.ToLower(strings.TrimSpace(checksumHex))
+		if got != want {
+			_ = os.Remove(tmpPath)
+			send(ProgressEvent{Kind: "verify-fail", GotHex: got, WantHex: want})
+			_, _, algoName, _ := func() (string, string, string, error) {
+				a, n, e := NewHash(algo)
+				_ = a
+				return "", "", n, e
+			}()
+			return fmt.Errorf("%s 校验失败: got %s, want %s", algoName, got, want)
+		}
+		send(ProgressEvent{Kind: "verify-ok", GotHex: got, WantHex: want})
 	}
 
-	// 原子替换到 dest。
 	if err := os.Rename(tmpPath, dest); err != nil {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("重命名失败: %w", err)

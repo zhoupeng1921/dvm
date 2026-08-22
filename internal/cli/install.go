@@ -12,7 +12,6 @@ import (
 	"gitee.com/zhoushouyi/dvm/internal/downloader"
 	"gitee.com/zhoushouyi/dvm/internal/extractor"
 	"gitee.com/zhoushouyi/dvm/internal/installer"
-	"gitee.com/zhoushouyi/dvm/internal/registry"
 	"gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/shim"
 	"gitee.com/zhoushouyi/dvm/internal/state"
@@ -56,15 +55,12 @@ registry endpoint 必须先通过 "dvm registry set <url>" 配置（规则 8：�
 		loader := config.NewLoader()
 		cfg, err := loader.Load(p.ConfigFile)
 		if err != nil {
-			return fmt.Errorf("加载配置失败: %w", err)
-		}
-		if cfg.Registry.URL == "" {
-			return fmt.Errorf("registry endpoint 未配置，请先运行: dvm registry set <url>")
+			cfg = config.DefaultConfig()
 		}
 
 		// 组装依赖（生产实现）。
 		fetcher := newStdHTTPFetcher()
-		regClient := registry.NewClient(cfg.Registry.URL, fetcher)
+		regClient := buildRegistryClient(cfg, p, fetcher)
 		dl := downloader.NewDownloader(downloader.NewHTTPClient())
 		stateStore := state.NewStore(p.StateFile)
 		binmapStore := binmap.NewStore(p.BinMapFile)

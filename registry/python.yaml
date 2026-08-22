@@ -1,0 +1,48 @@
+name: python
+# Python provider — DVM 优先使用 embeddable package（zip），而不是 Windows Installer exe。
+# 官网下载目录: https://www.python.org/ftp/python/
+#
+# 提示：DVM 支持"分段前缀匹配"自动解析：
+#   dvm install python@3.12    → 匹配最高 3.12.x（例：3.12.7）
+#   dvm install python@3       → 匹配最高 3.x.y
+#   dvm install python@3.12.7  → 精确匹配
+# 因此不需要显式写 "3.12" / "3" 等别名条目。
+
+versions:
+  "3.12.7":
+    platform:
+      windows-x64:
+        url: https://www.python.org/ftp/python/3.12.7/python-3.12.7-embed-amd64.zip
+        archive: zip
+        home: .
+        bin:
+          - python.exe
+          - pythonw.exe
+      windows-arm64:
+        url: https://www.python.org/ftp/python/3.12.7/python-3.12.7-embed-arm64.zip
+        archive: zip
+        home: .
+        bin:
+          - python.exe
+          - pythonw.exe
+      linux-x64:
+        # Linux 下 embeddable 包官方不提供；此处占位为 standalone archive URL。
+        # 如需可替换为你组织内镜像的预编译 tar.gz。
+        url: https://www.python.org/ftp/python/3.12.7/Python-3.12.7.tgz
+        archive: tar.gz
+        home: Python-3.12.7
+        bin:
+          - python
+      darwin-x64:
+        url: https://www.python.org/ftp/python/3.12.7/python-3.12.7-macos11.pkg
+        # .pkg 非标准压缩包；如需要 macOS 支持请替换为你自托管的 tar.gz 发布。
+        archive: tar.gz
+        home: .
+        bin:
+          - bin/python3
+      darwin-arm64:
+        url: https://www.python.org/ftp/python/3.12.7/python-3.12.7-macos11.pkg
+        archive: tar.gz
+        home: .
+        bin:
+          - bin/python3

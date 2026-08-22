@@ -1,4 +1,4 @@
-﻿package installer
+package installer
 
 import (
 	"archive/tar"
@@ -6,10 +6,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -22,6 +26,14 @@ import (
 	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
+
+// hashSHA256 返回内容的 sha256 hex（小写），便于让 tests 中 RV.SHA256 与实际下载内容对齐，
+// 以免新 Install 的终态 VerifyFile 阶段因占位 hash 失败。
+func hashSHA256(content string) string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, content)
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 // fakeHomeResolver 实现 system.HomeResolver。
 type fakeHomeResolver struct {
@@ -61,14 +73,35 @@ func (f *fakeRegistryClient) LatestVersions(ctx context.Context, tool string) ([
 }
 
 // fakeDownloader 实现 downloader.Downloader，写入预设内容到 dest。
+// 用于回归与 cache hit 测试（DownloadCalls 计数允许断言 cache hit 时未再调用 Download）。
 type fakeDownloader struct {
-	content string
-	err     error
+	content       string
+	err           error
+	DownloadCalls int // 每次 Download 调用原子计数（测试环境单 goroutine，无需锁）
 }
 
-func (f *fakeDownloader) Download(ctx context.Context, url, sha256Hex, dest string) error {
+func (f *fakeDownloader) Download(ctx context.Context, url, checksumHex, algo, dest string, cb downloader.ProgressCallback) error {
+	_ = ctx
+	_ = url
+	_ = checksumHex
+	_ = algo
+	f.DownloadCalls++
 	if f.err != nil {
 		return f.err
+	}
+	// 按 Task 4 新语义：至少触发一次 data 结束事件与 verify 相关事件，便于 T5 进度验证。
+	if cb != nil {
+		defer func() { _ = recover() }()
+		n := int64(len(f.content))
+		cb(downloader.ProgressEvent{Kind: "data", Written: n, Total: n})
+		if strings.TrimSpace(checksumHex) == "" {
+			cb(downloader.ProgressEvent{Kind: "verify-skip"})
+		} else {
+			cb(downloader.ProgressEvent{Kind: "verify-ok", WantHex: checksumHex, GotHex: checksumHex, Algo: algo})
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+		return err
 	}
 	return os.WriteFile(dest, []byte(f.content), 0644)
 }
@@ -142,14 +175,14 @@ func TestInstaller_InstallZipSuccess(t *testing.T) {
 		"bin/java":  "#!/bin/sh\n",
 		"lib/x.txt": "x",
 	})
-	dl := &fakeDownloader{content: string(zipBytes)}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
 	rv := &registry.RuntimeVersion{
 		Tool: "jdk", Version: "21",
-		URL:    "https://example.org/jdk21.zip", // 测试数据，非代码常量
-		SHA256: "any",
+		URL:     "https://example.org/jdk21.zip", // 测试数据，非代码常量
+		SHA256:  hashSHA256(content),
 		Archive: "zip",
 	}
-	// fakeDownloader 不校验 sha256，所以任意值都通过。
 	reg := &fakeRegistryClient{rv: rv}
 	inst, p := newTestInstaller(t, reg, dl)
 
@@ -185,11 +218,12 @@ func TestInstaller_InstallTarGzSuccess(t *testing.T) {
 	tarGzBytes := createTarGzBytes(t, map[string]string{
 		"bin/python": "x",
 	})
-	dl := &fakeDownloader{content: string(tarGzBytes)}
+	content := string(tarGzBytes)
+	dl := &fakeDownloader{content: content}
 	rv := &registry.RuntimeVersion{
 		Tool: "python", Version: "3.12",
-		URL:    "https://example.org/python3.tar.gz",
-		SHA256: "any",
+		URL:     "https://example.org/python3.tar.gz",
+		SHA256:  hashSHA256(content),
 		Archive: "tar.gz",
 	}
 	reg := &fakeRegistryClient{rv: rv}
@@ -242,7 +276,7 @@ func TestInstaller_InstallDownloadError(t *testing.T) {
 	reg := &fakeRegistryClient{rv: &registry.RuntimeVersion{
 		Archive: "zip",
 		URL:     "https://example.org/x",
-		SHA256:  "any",
+		// Hash 留空：download 阶段就失败，不会走到 VerifyFile；留空保证 cache-hit 分支也不触发 VerifyFile。
 	}}
 	dl := &fakeDownloader{err: sentinel}
 	inst, p := newTestInstaller(t, reg, dl)
@@ -262,7 +296,6 @@ func TestInstaller_InstallExtractorError(t *testing.T) {
 	reg := &fakeRegistryClient{rv: &registry.RuntimeVersion{
 		Archive: "rar",
 		URL:     "https://example.org/x",
-		SHA256:  "any",
 	}}
 	// fakeDownloader 写入空内容（不会被解压）。
 	dl := &fakeDownloader{content: "x"}
@@ -273,9 +306,9 @@ func TestInstaller_InstallExtractorError(t *testing.T) {
 		t.Fatal("Install() 不支持的 archive type 应返回错误")
 	}
 	// cache 文件应被清理。
-	cacheFile := filepath.Join(p.Cache, "jdk-21.rar")
+	cacheFile := filepath.Join(p.Cache, "downloads", "jdk-21.rar")
 	if _, err := os.Stat(cacheFile); !os.IsNotExist(err) {
-		t.Errorf("extractor 失败后 cache 文件应被删除")
+		t.Errorf("extractor 失败后 cache 文件应被删除 (cacheFile=%s)", cacheFile)
 	}
 }
 
@@ -284,7 +317,6 @@ func TestInstaller_InstallExtractFailsRollback(t *testing.T) {
 	reg := &fakeRegistryClient{rv: &registry.RuntimeVersion{
 		Archive: "zip",
 		URL:     "https://example.org/x",
-		SHA256:  "any",
 	}}
 	dl := &fakeDownloader{content: "not a zip"} // 损坏的 zip
 	inst, p := newTestInstaller(t, reg, dl)
@@ -297,9 +329,9 @@ func TestInstaller_InstallExtractFailsRollback(t *testing.T) {
 	if _, err := os.Stat(p.RuntimePath("jdk", "21")); !os.IsNotExist(err) {
 		t.Errorf("Extract 失败后目标目录应被回滚删除")
 	}
-	cacheFile := filepath.Join(p.Cache, "jdk-21.zip")
+	cacheFile := filepath.Join(p.Cache, "downloads", "jdk-21.zip")
 	if _, err := os.Stat(cacheFile); !os.IsNotExist(err) {
-		t.Errorf("Extract 失败后 cache 文件应被回滚删除")
+		t.Errorf("Extract 失败后 cache 文件应被回滚删除 (cacheFile=%s)", cacheFile)
 	}
 }
 
@@ -356,6 +388,97 @@ func TestCallProgress_NilSafe(t *testing.T) {
 	callProgress(nil, "test %s", "arg")
 }
 
+// TestScanExecutables_SkipsNonExecutablesInBin 验证 scanExecutables 不会再把 bin/
+// 下的 m2.conf / settings.xml 这类非可执行文件也当作命令注册（Maven 场景）。
+// 行为：bin/ 仍然使用 skipExec=true 宽松语义（兼容 zip 丢可执行位 + 裸名启动脚本），
+// 但新增"非可执行扩展名黑名单"过滤 conf/xml/properties 等。
+func TestScanExecutables_SkipsNonExecutablesInBin(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatalf("MkdirAll %s 失败: %v", binDir, err)
+	}
+
+	// 放几类典型文件：批处理 / PE 可执行 / 配置文件 / 数据文件 / 裸名脚本。
+	files := []string{
+		"mvn.cmd",      // Windows 批处理（可执行）
+		"mvn.bat",      // Windows 旧批处理（可执行）
+		"java.exe",     // PE 可执行
+		"m2.conf",      // Maven 配置（非可执行，黑名单）
+		"settings.xml", // Maven 配置（非可执行，黑名单）
+		"logging.properties", // .properties 也应被黑名单剔除
+	}
+	for _, f := range files {
+		fp := filepath.Join(binDir, f)
+		if err := os.WriteFile(fp, []byte("x"), 0755); err != nil {
+			t.Fatalf("WriteFile %s 失败: %v", fp, err)
+		}
+	}
+	// 再加一个无扩展名脚本 helper（bin/ 的宽松语义应允许通过，这是 zip 丢位兜底）。
+	// 再加 mvnyjp（Maven 真实的裸名脚本，Windows 上不是 .exe 但宽松语义仍要收录）。
+	for _, bare := range []string{"helper", "mvnyjp"} {
+		fp := filepath.Join(binDir, bare)
+		if err := os.WriteFile(fp, []byte("#!/bin/sh\nx"), 0755); err != nil {
+			t.Fatalf("WriteFile %s 失败: %v", fp, err)
+		}
+	}
+
+	got, err := scanExecutables(dir)
+	if err != nil {
+		t.Fatalf("scanExecutables 失败: %v", err)
+	}
+	sort.Strings(got)
+
+	// 跨平台统一断言：
+	//  - 必须包含: java (strip java.exe)、mvn (strip mvn.cmd/mvn.bat 合并)、helper、mvnyjp
+	//  - 不能包含: m2.conf、settings.xml、settings、logging、logging.properties、m2
+	mustHave := map[string]bool{"java": true, "mvn": true, "helper": true, "mvnyjp": true}
+	mustMiss := map[string]bool{
+		"m2.conf": true, "m2": true,
+		"settings.xml": true, "settings": true,
+		"logging.properties": true, "logging": true,
+	}
+	has := map[string]bool{}
+	for _, g := range got {
+		has[g] = true
+	}
+	for k := range mustHave {
+		if !has[k] {
+			t.Errorf("scan 应包含 %q, got = %v", k, got)
+		}
+	}
+	for k := range mustMiss {
+		if has[k] {
+			t.Errorf("scan 不应包含 %q, got = %v", k, got)
+		}
+	}
+}
+
+// TestScanExecutables_PrefersCmdWithoutDups 验证 bin 下同时存在 mvn / mvn.cmd 两
+// 种形式（Maven zip 实际内容）时，返回结果不会出现两份 execName。
+func TestScanExecutables_PrefersCmdWithoutDups(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	os.MkdirAll(binDir, 0755)
+	for _, f := range []string{"mvn", "mvn.cmd", "mvnDebug", "mvnDebug.cmd"} {
+		fp := filepath.Join(binDir, f)
+		if err := os.WriteFile(fp, []byte("x"), 0755); err != nil {
+			t.Fatalf("WriteFile %s 失败: %v", fp, err)
+		}
+	}
+	got, err := scanExecutables(dir)
+	if err != nil {
+		t.Fatalf("scanExecutables 失败: %v", err)
+	}
+	if len(got) != 2 {
+		t.Errorf("scan len = %d want 2 (mvn, mvnDebug), got = %v", len(got), got)
+	}
+	sort.Strings(got)
+	if got[0] != "mvn" || got[1] != "mvnDebug" {
+		t.Errorf("scan = %v, want [mvn mvnDebug]", got)
+	}
+}
+
 func TestInstaller_InstallPathsError(t *testing.T) {
 	// 用一个返回错误的 paths resolver 注入。
 	// 复用 fakeHomeResolver 但 HomeDir 返回错误（间接）。
@@ -379,28 +502,61 @@ func (e *errHomeResolver) HomeDir() (string, error) {
 	return "", errors.New("home unavailable")
 }
 
-// fakeShimManager 记录 Generate 调用，可注入错误。
+// fakeShimManager 记录 Generate/List/Remove 调用，可注入错误。
+// 为支持 EnsureBinmapAndShims changed/idempotent 计数：
+//   - existing 记录调用前"已存在"的 shim 名（由测试提前注入）。
+//   - generated 记录所有通过 Generate 新增的 shim 名（去重，不记录重复调用）。
+//   - removed 记录 Remove 的调用参数。
+// List 返回 existing + generated 的并集（按字典序排序）。
 type fakeShimManager struct {
-	calledTool string
-	calledCount int
-	err        error
+	existing  []string
+	generated []string
+	removed   []string
+	err       error
 }
 
 func (f *fakeShimManager) Generate(tool string) error {
-	f.calledTool = tool
-	f.calledCount++
-	return f.err
+	if f.err != nil {
+		return f.err
+	}
+	for _, s := range f.generated {
+		if s == tool {
+			return nil
+		}
+	}
+	f.generated = append(f.generated, tool)
+	sort.Strings(f.generated)
+	return nil
 }
 
-func (f *fakeShimManager) List() ([]string, error) { return nil, nil }
-func (f *fakeShimManager) Remove(tool string) error { return nil }
+func (f *fakeShimManager) List() ([]string, error) {
+	m := map[string]struct{}{}
+	for _, s := range f.existing {
+		m[s] = struct{}{}
+	}
+	for _, s := range f.generated {
+		m[s] = struct{}{}
+	}
+	out := make([]string, 0, len(m))
+	for s := range m {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (f *fakeShimManager) Remove(tool string) error {
+	f.removed = append(f.removed, tool)
+	return nil
+}
 
 func TestInstaller_InstallGeneratesShim(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
 	rv := &registry.RuntimeVersion{
 		Tool: "jdk", Version: "21",
-		Archive: "zip", URL: "https://example.org/x", SHA256: "any",
+		Archive: "zip", URL: "https://example.org/x", SHA256: hashSHA256(content),
 	}
 	reg := &fakeRegistryClient{rv: rv}
 
@@ -419,20 +575,18 @@ func TestInstaller_InstallGeneratesShim(t *testing.T) {
 		t.Fatalf("Install() 错误: %v", err)
 	}
 	// zip 含 bin/java，扫描后 execName=java，应为 java 生成 shim。
-	if shimMgr.calledTool != "java" {
-		t.Errorf("Generate 未被调用或 execName 错误: got %q, want java", shimMgr.calledTool)
-	}
-	if shimMgr.calledCount != 1 {
-		t.Errorf("Generate 调用次数 = %d, want 1", shimMgr.calledCount)
+	if shimMgr.generated == nil || len(shimMgr.generated) != 1 || shimMgr.generated[0] != "java" {
+		t.Errorf("Generate 未被调用或 execName 错误: got %v, want [java]", shimMgr.generated)
 	}
 }
 
 func TestInstaller_InstallShimFailureDoesNotBlock(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
 	rv := &registry.RuntimeVersion{
 		Tool: "jdk", Version: "21",
-		Archive: "zip", URL: "https://example.org/x", SHA256: "any",
+		Archive: "zip", URL: "https://example.org/x", SHA256: hashSHA256(content),
 	}
 	reg := &fakeRegistryClient{rv: rv}
 
@@ -481,8 +635,9 @@ func newFullInstaller(t *testing.T, reg registry.Client, dl downloader.Downloade
 
 func TestInstaller_InstallUpdatesBinmap(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x", "bin/javac": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
 	reg := &fakeRegistryClient{rv: rv}
 
 	inst, _, _, bmStore, _ := newFullInstaller(t, reg, dl)
@@ -503,8 +658,9 @@ func TestInstaller_InstallUpdatesBinmap(t *testing.T) {
 
 func TestInstaller_UninstallNotInstalled(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
 	reg := &fakeRegistryClient{rv: rv}
 
 	inst, p, _, _, _ := newFullInstaller(t, reg, dl)
@@ -518,8 +674,9 @@ func TestInstaller_UninstallNotInstalled(t *testing.T) {
 
 func TestInstaller_UninstallSuccess(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
 	reg := &fakeRegistryClient{rv: rv}
 
 	inst, p, _, _, _ := newFullInstaller(t, reg, dl)
@@ -537,8 +694,9 @@ func TestInstaller_UninstallSuccess(t *testing.T) {
 
 func TestInstaller_UninstallCancelsActive(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
 	reg := &fakeRegistryClient{rv: rv}
 
 	inst, p, stateStore, _, _ := newFullInstaller(t, reg, dl)
@@ -561,8 +719,9 @@ func TestInstaller_UninstallCancelsActive(t *testing.T) {
 
 func TestInstaller_UninstallCleansBinmapAndShim(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
 	reg := &fakeRegistryClient{rv: rv}
 
 	inst, _, _, bmStore, shimMgr := newFullInstaller(t, reg, dl)
@@ -589,9 +748,10 @@ func TestInstaller_UninstallCleansBinmapAndShim(t *testing.T) {
 
 func TestInstaller_UninstallKeepsShimIfOtherVersion(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
-	dl := &fakeDownloader{content: string(zipBytes)}
-	rv21 := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
-	rv17 := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://y", SHA256: "any"}
+	content := string(zipBytes)
+	dl := &fakeDownloader{content: content}
+	rv21 := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(content)}
+	rv17 := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://y", SHA256: hashSHA256(content)}
 	reg21 := &fakeRegistryClient{rv: rv21}
 	reg17 := &fakeRegistryClient{rv: rv17}
 
@@ -675,7 +835,7 @@ func TestUpdate_UpgradeToLatestFrom17(t *testing.T) {
 	// 先安装 jdk@17（手动 mkdir 模拟已安装旧版本），再 update jdk → 装 21 并切激活。
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "java-code-21"})
 	latest := map[string][]string{"jdk": {"21", "17"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// 预置旧版本 17 目录（不经过 installer 安装，避免触发 registry.Resolve 需要）。
@@ -711,7 +871,7 @@ func TestUpdate_UpgradeToLatestFrom17(t *testing.T) {
 func TestUpdate_AlreadyLatest(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "21"})
 	latest := map[string][]string{"jdk": {"21"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// 先装 21。
 	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
@@ -731,7 +891,7 @@ func TestUpdate_AlreadyLatest(t *testing.T) {
 func TestUpdate_ToSpecificVersion(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/python": "x"})
 	latest := map[string][]string{"python": {"3.13", "3.12"}}
-	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// update 到指定 3.13（spec 带 @version）。
 	got, err := inst.Update(context.Background(), "python@3.13", false, nil)
@@ -749,7 +909,7 @@ func TestUpdate_ToSpecificVersion(t *testing.T) {
 func TestUpdate_ForceReinstall(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "fresh-copy"})
 	latest := map[string][]string{"jdk": {"21"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// 先安装。
 	if err := inst.Install(context.Background(), "jdk", "21", nil); err != nil {
@@ -777,7 +937,7 @@ func TestUpdate_ForceReinstall(t *testing.T) {
 func TestUpdate_Downgrade(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
 	latest := map[string][]string{"jdk": {"21", "17"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "17", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// 先装 21。
 	os.MkdirAll(p.RuntimePath("jdk", "21"), 0755)
@@ -803,7 +963,7 @@ func TestUpdate_Downgrade(t *testing.T) {
 func TestUpdate_ToolNotInRegistry(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/java": "x"})
 	latest := map[string][]string{} // jdk 不在 latestVersions
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, _, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 
 	_, err := inst.Update(context.Background(), "jdk", false, nil)
@@ -815,7 +975,7 @@ func TestUpdate_ToolNotInRegistry(t *testing.T) {
 func TestUpdate_FailInstallPreservesOld(t *testing.T) {
 	// 正常的 latest + Resolve 返回 jdk@21 元数据，但 downloader 注入错误。
 	latest := map[string][]string{"jdk": {"21", "17"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: ""}
 	reg := &fakeRegistryClient{rv: rv, latestVersions: latest}
 	dl := &fakeDownloader{err: errors.New("server 500")}
 
@@ -851,10 +1011,11 @@ func TestUpdate_FailInstallPreservesOld(t *testing.T) {
 func TestUpdate_ForceFailRollback(t *testing.T) {
 	// --force 模式：卸载 21 → 安装 21（中途失败）。结果：21 目录不应存在（Uninstall 已删，Install 已回滚）。
 	latest := map[string][]string{"jdk": {"21"}}
-	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: "any"}
+	zipOK := createZipBytes(t, map[string]string{"bin/java": "x"})
+	rv := &registry.RuntimeVersion{Tool: "jdk", Version: "21", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipOK))}
 	// 先正常装 21，再构造一个会失败的 installer 用于 force。
 	reg := &fakeRegistryClient{rv: rv, latestVersions: latest}
-	dlOK := &fakeDownloader{content: string(createZipBytes(t, map[string]string{"bin/java": "x"}))}
+	dlOK := &fakeDownloader{content: string(zipOK)}
 	dlFail := &fakeDownloader{err: errors.New("boom")}
 
 	tmp := t.TempDir()
@@ -876,6 +1037,13 @@ func TestUpdate_ForceFailRollback(t *testing.T) {
 	st, _ := stateStore.Load()
 	stateStore.Save(state.SetActive(st, "jdk", "21"))
 
+	// 删除预安装留下的 cache 文件，确保 force 模式下再次安装必须经过 downloader（从而触发 dlFail 错误）。
+	preCache := filepath.Join(p.Cache, "downloads", "jdk-21.zip")
+	_ = os.Remove(preCache)
+	if _, sErr := os.Stat(preCache); !os.IsNotExist(sErr) {
+		t.Fatalf("清理预安装 cache 失败: stat err=%v", sErr)
+	}
+
 	// 用 fail 的 downloader 构造新 installer 执行 force。
 	instFail := NewInstaller(reg, dlFail, realExtractorFactory(), paths, stateStore, bmStore, shimMgr)
 	_, err := instFail.Update(context.Background(), "jdk@21", true, nil)
@@ -890,7 +1058,7 @@ func TestUpdate_ForceFailRollback(t *testing.T) {
 func TestUpdate_NotPreviouslyActive(t *testing.T) {
 	zipBytes := createZipBytes(t, map[string]string{"bin/python": "x"})
 	latest := map[string][]string{"python": {"3.13", "3.12"}}
-	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: "any"}
+	rv := &registry.RuntimeVersion{Tool: "python", Version: "3.13", Archive: "zip", URL: "https://x", SHA256: hashSHA256(string(zipBytes))}
 	inst, p, _, _ := makeUpdateInstaller(t, zipBytes, latest, rv, nil)
 	// 安装旧的 3.12 但不激活。
 	os.MkdirAll(p.RuntimePath("python", "3.12"), 0755)
@@ -1370,5 +1538,189 @@ func TestPrune_ForceReallyRemoves(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(tmp, ".dvm", "runtimes", "jdk", v)); err != nil {
 			t.Errorf("jdk/%s 不应被删: %v", v, err)
 		}
+	}
+}
+
+// TestPrune_Keep1_RemovesPrefixedDir 验证手动解压场景：目录名带 tool- 前缀时，
+// pruneByKeep 的 Removed 列表使用规范化 Version（17.0.8），force 模式下
+// Uninstall 能通过 resolveRuntimeDir 回退到真实目录 jdk-17.0.8 完成删除。
+func TestPrune_Keep1_RemovesPrefixedDir(t *testing.T) {
+	tmp := t.TempDir()
+	// 17.0.8 用前缀目录名，21.0.10 用标准目录名（混合形态）。
+	seedRuntimeDirManually(t, tmp, "jdk", "jdk-17.0.8", "java", "javac")
+	seedRuntimeDirManually(t, tmp, "jdk", "21.0.10", "java", "javac")
+
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	statePath := p.StateFile
+	_ = os.MkdirAll(filepath.Dir(statePath), 0755)
+	_ = os.WriteFile(statePath, []byte(`{"active":{}}`), 0644)
+	stateStore := state.NewStore(statePath)
+	st, _ := stateStore.Load()
+	// active=21.0.10（与规范化 Version 一致，state 存储契约）。
+	stateStore.Save(state.SetActive(st, "jdk", "21.0.10"))
+
+	inst := NewInstaller(nil, nil, realExtractorFactory(), paths, stateStore, nil, nil)
+
+	// keep=1 + force：应仅删除 17.0.8（前缀目录）。
+	plan, err := inst.Prune(context.Background(), "jdk", false, 1, true, nil)
+	if err != nil {
+		t.Fatalf("Prune keep=1 错误: %v", err)
+	}
+	if len(plan.Removed) != 1 || plan.Removed[0].Version != "17.0.8" {
+		t.Fatalf("Removed = %v, want [jdk@17.0.8]", plan.Removed)
+	}
+	// 目录 jdk/jdk-17.0.8 必须真正消失（说明 Uninstall 正确回退到 DirName）。
+	prefixedDir := filepath.Join(p.Runtimes, "jdk", "jdk-17.0.8")
+	if _, err := os.Stat(prefixedDir); !os.IsNotExist(err) {
+		t.Errorf("前缀目录 %s 应被删除, stat err=%v", prefixedDir, err)
+	}
+	// 21.0.10 保留。
+	still := filepath.Join(p.Runtimes, "jdk", "21.0.10")
+	if _, err := os.Stat(still); err != nil {
+		t.Errorf("21.0.10 应保留, stat err=%v", err)
+	}
+	// active 版本仍为 21.0.10，不被误删。
+	st2, _ := stateStore.Load()
+	if got := state.GetActive(st2, "jdk"); got != "21.0.10" {
+		t.Errorf("active jdk = %q, want 21.0.10", got)
+	}
+}
+
+// seedRuntimeDirManually 在 runtimes/<tool>/<dirName>/bin/ 下写入 execName.exe（Windows）或 execName（Unix），
+// 模拟"用户手动解压、dvm 从未接触"的安装现场。dirName 允许带 tool- 前缀，例 jdk-21.0.10。
+func seedRuntimeDirManually(t *testing.T, home string, tool, dirName string, execNames ...string) {
+	t.Helper()
+	base := filepath.Join(home, ".dvm", "runtimes", tool, dirName, "bin")
+	if err := os.MkdirAll(base, 0755); err != nil {
+		t.Fatalf("MkdirAll %s 失败: %v", base, err)
+	}
+	if len(execNames) == 0 {
+		execNames = []string{tool} // 默认放一个同名可执行
+	}
+	for _, n := range execNames {
+		name := n
+		if goruntime.GOOS == "windows" {
+			name += ".exe"
+		}
+		fp := filepath.Join(base, name)
+		if err := os.WriteFile(fp, []byte("#!/bin/sh\necho "+n), 0755); err != nil {
+			t.Fatalf("写入 %s 失败: %v", fp, err)
+		}
+	}
+}
+
+// newLocalEnsureInstaller 用真实文件系统 + 真实 runtime.Manager 构建一个仅"本地补齐"的 installer。
+func newLocalEnsureInstaller(t *testing.T, tmp string, shimMgr *fakeShimManager) (Installer, system.DvmPaths, state.Store, binmap.Store) {
+	t.Helper()
+	home := &fakeHomeResolver{home: tmp}
+	paths := system.NewPathsResolver(home)
+	p, _ := paths.Paths()
+	for _, d := range []string{p.Runtimes, p.Cache, p.Shims} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatalf("MkdirAll %s: %v", d, err)
+		}
+	}
+	for _, f := range []string{p.StateFile, p.BinMapFile} {
+		if err := os.MkdirAll(filepath.Dir(f), 0755); err != nil {
+			t.Fatalf("MkdirAll parent %s: %v", f, err)
+		}
+	}
+	stateStore := state.NewStore(p.StateFile)
+	bmStore := binmap.NewStore(p.BinMapFile)
+	if shimMgr == nil {
+		shimMgr = &fakeShimManager{}
+	}
+	// registry / downloader / extractor 全部置 nil——EnsureBinmapAndShims 不用它们。
+	inst := NewInstaller(nil, nil, nil, paths, stateStore, bmStore, shimMgr)
+	return inst, p, stateStore, bmStore
+}
+
+func TestEnsureBinmapAndShims_ManualPrefixed(t *testing.T) {
+	tmp := t.TempDir()
+	// 手动解压：目录名 jdk-21.0.10，带 jdk- 前缀；bin 下 java.exe + javac.exe。
+	seedRuntimeDirManually(t, tmp, "jdk", "jdk-21.0.10", "java", "javac")
+	shimMgr := &fakeShimManager{}
+	inst, _, _, bmStore := newLocalEnsureInstaller(t, tmp, shimMgr)
+
+	// 1st call：应补 binmap + shims，changed=true。
+	changed, err := inst.EnsureBinmapAndShims(context.Background(), "jdk", "21.0.10")
+	if err != nil {
+		t.Fatalf("Ensure 首次调用错误: %v", err)
+	}
+	if !changed {
+		t.Errorf("首次 Ensure 应返回 changed=true，got false")
+	}
+	// shimMgr 应有 [java javac]
+	if !reflect.DeepEqual(shimMgr.generated, []string{"java", "javac"}) {
+		t.Errorf("shims generated = %v，want [java javac]", shimMgr.generated)
+	}
+	// binmap：java->jdk, javac->jdk
+	bm, lerr := bmStore.Load()
+	if lerr != nil {
+		t.Fatalf("读取 binmap 失败: %v", lerr)
+	}
+	if got := binmap.Lookup(bm, "java"); got != "jdk" {
+		t.Errorf("binmap[java]=%q，want jdk", got)
+	}
+	if got := binmap.Lookup(bm, "javac"); got != "jdk" {
+		t.Errorf("binmap[javac]=%q，want jdk", got)
+	}
+
+	// 2nd call：幂等，changed=false。
+	changed2, err := inst.EnsureBinmapAndShims(context.Background(), "jdk", "21.0.10")
+	if err != nil {
+		t.Fatalf("Ensure 二次调用错误: %v", err)
+	}
+	if changed2 {
+		t.Errorf("二次 Ensure 应返回 changed=false（幂等），got true")
+	}
+	// generated 没变（shimMgr.Generate 幂等去重内部已处理）。
+	if !reflect.DeepEqual(shimMgr.generated, []string{"java", "javac"}) {
+		t.Errorf("二次调用后 shims generated = %v，want [java javac] 不变", shimMgr.generated)
+	}
+}
+
+func TestEnsureBinmapAndShims_NotInstalled(t *testing.T) {
+	tmp := t.TempDir()
+	shimMgr := &fakeShimManager{}
+	inst, _, _, _ := newLocalEnsureInstaller(t, tmp, shimMgr)
+
+	// 没装 jdk@99
+	_, err := inst.EnsureBinmapAndShims(context.Background(), "jdk", "99")
+	if err == nil {
+		t.Fatalf("Ensure 未安装版本应报错，got nil")
+	}
+	if !strings.Contains(err.Error(), "未安装") {
+		t.Errorf("错误信息应包含 未安装: %v", err)
+	}
+}
+
+// TestEnsureBinmapAndShims_AlreadyMappedByOtherTool 验证：
+// java 已被 fakejdk 占用时，Ensure 仍按"last-write-wins"重写并视为 changed=true。
+// 这与 binmap.Add 的行为保持一致（Install 流程也用 Add）。
+func TestEnsureBinmapAndShims_AlreadyMappedByOtherTool(t *testing.T) {
+	tmp := t.TempDir()
+	seedRuntimeDirManually(t, tmp, "jdk", "jdk-21.0.10", "java")
+	shimMgr := &fakeShimManager{}
+	inst, _, _, bmStore := newLocalEnsureInstaller(t, tmp, shimMgr)
+	// 预置旧 binmap 让 java -> fakejdk
+	old := binmap.Add(&binmap.BinMap{Entries: map[string]string{}}, "java", "fakejdk")
+	if err := bmStore.Save(old); err != nil {
+		t.Fatalf("预置 binmap 失败: %v", err)
+	}
+
+	changed, err := inst.EnsureBinmapAndShims(context.Background(), "jdk", "21.0.10")
+	if err != nil {
+		t.Fatalf("Ensure 错误: %v", err)
+	}
+	if !changed {
+		t.Errorf("重写占用 binmap 时应返回 changed=true")
+	}
+	// 最终指向 jdk
+	bm, _ := bmStore.Load()
+	if got := binmap.Lookup(bm, "java"); got != "jdk" {
+		t.Errorf("重写后 binmap[java]=%q，want jdk", got)
 	}
 }

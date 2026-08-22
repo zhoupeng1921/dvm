@@ -31,10 +31,18 @@ func main() {
 }
 
 // cleanProgName 从 os.Args[0] 提取干净的程序名。
-// 取 basename 并去掉 Windows .exe 扩展名（规则 5：跨平台路径处理）。
+// 规则：
+//  1. 取 basename；
+//  2. 去掉 Windows ".exe" 扩展名（跨平台兼容，大小写不敏感匹配）；
+//  3. 归一化为全小写，保证 Windows 上 "DVM.EXE" / "dvm.exe" / "Dvm"
+//     都识别为 "dvm"（CLI 模式），不会误走 shim 路由。
 func cleanProgName(arg0 string) string {
 	base := filepath.Base(arg0)
-	return strings.TrimSuffix(base, ".exe")
+	// 大小写不敏感地去掉 .exe 后缀（Windows 上扩展名大小写可能任意组合）
+	if strings.EqualFold(filepath.Ext(base), ".exe") {
+		base = base[:len(base)-len(".exe")]
+	}
+	return strings.ToLower(base)
 }
 
 // runShim 在 shim 模式下路由命令到激活版本。

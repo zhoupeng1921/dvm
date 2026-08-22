@@ -62,18 +62,29 @@ func (c *httpClient) Fetch(ctx context.Context) (*Manifest, error) {
 }
 
 // Resolve 在 manifest 中查找指定 tool@version。
+// 匹配优先级：
+//  1. 精确版本（Version == version）
+//  2. 分段点前缀匹配 + 取最高版本（如 "3" → 匹配 "3.9.16" 不匹配 "30"）
+//
+// 老 TOML manifest 通常不带 Platform 字段，此时空平台条目作为 wildcard 自动回退。
+// 返回 ResolvedVersion：当非空且不等于请求 version 时，表示实际通过前缀解析到了具体版本，
+// 调用方据此输出提示（最终安装的是精确版本号 rv.Version）。
 func (c *httpClient) Resolve(ctx context.Context, tool, version string) (*RuntimeVersion, error) {
 	m, err := c.Fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for i := range m.Runtimes {
-		rv := &m.Runtimes[i]
-		if rv.Tool == tool && rv.Version == version {
-			return rv, nil
+	candidates := make([]RuntimeVersion, 0, len(m.Runtimes))
+	for _, rv := range m.Runtimes {
+		if rv.Tool == tool {
+			candidates = append(candidates, rv)
 		}
 	}
-	return nil, fmt.Errorf("manifest 中未找到 %s@%s", tool, version)
+	rv, _, found := pickBestMatch(candidates, version, "")
+	if !found {
+		return nil, fmt.Errorf("manifest 中未找到 %s@%s", tool, version)
+	}
+	return rv, nil
 }
 
 // LatestVersions 按降序返回 tool 的所有版本。
@@ -140,4 +151,91 @@ func compareVersion(a, b string) int {
 		}
 	}
 	return 0
+}
+
+// matchVersionPrefix 报告 version 是否以 "<prefix>." 开头（分段语义），或与 prefix 完全相等。
+// 例如 prefix="3" 匹配 "3"、"3.9"、"3.9.16"；不匹配 "30"、"3x"。
+// prefix="3.9" 匹配 "3.9.16"、"3.9"；不匹配 "3.10"。
+func matchVersionPrefix(version, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	if version == prefix {
+		return true
+	}
+	// 必须在分隔点上匹配，避免 "3" 匹配 "30"。
+	return strings.HasPrefix(version, prefix+".")
+}
+
+// pickBestMatch 在给定（已按 tool 过滤的）RuntimeVersion 列表中按两阶段挑选最佳版本：
+//
+//	Priority 1: 版本号完全相等（Version == wantVersion）—— 精确匹配。
+//	Priority 2: 版本前缀匹配（按分段点语义），在所有匹配中取版本号最高者。
+//
+// 所有候选还要按 platformFilter 做平台优先级：platformKey 精确条目 > 空平台通配条目。
+//
+// 返回值：若 found=false 表示没有任何匹配；否则返回（rv, matchedVersion, viaPrefix），
+// 其中 viaPrefix=true 表示是通过前缀匹配解析到的具体版本，调用方用于打印提示信息。
+func pickBestMatch(candidates []RuntimeVersion, wantVersion, platformKey string) (best *RuntimeVersion, viaPrefix bool, found bool) {
+	// ---- Priority 1: 精确版本匹配 ----
+	var exactPlatform *RuntimeVersion
+	var exactFallback *RuntimeVersion
+	for i := range candidates {
+		rv := &candidates[i]
+		if rv.Version != wantVersion {
+			continue
+		}
+		if rv.Platform == platformKey {
+			exactPlatform = rv
+		} else if rv.Platform == "" && exactFallback == nil {
+			exactFallback = rv
+		}
+	}
+	if exactPlatform != nil {
+		return exactPlatform, false, true
+	}
+	if exactFallback != nil {
+		return exactFallback, false, true
+	}
+
+	// ---- Priority 2: 前缀匹配（按分段点） ----
+	// 策略：按版本号降序遍历所有 prefix 命中，找到"最高版本号且组内包含本平台或通配平台"的条目。
+	// 这避免了"最高版本只有 linux 条目、但下一个较低版本有 windows 条目"时被判定为无匹配的尴尬。
+	prefixMatches := make([]RuntimeVersion, 0, len(candidates))
+	for _, rv := range candidates {
+		if matchVersionPrefix(rv.Version, wantVersion) {
+			prefixMatches = append(prefixMatches, rv)
+		}
+	}
+	if len(prefixMatches) > 0 {
+		// a. 按版本降序排序（同版本的条目保持相对顺序，不影响）
+		sort.SliceStable(prefixMatches, func(i, j int) bool {
+			return compareVersion(prefixMatches[i].Version, prefixMatches[j].Version) > 0
+		})
+		// b. 从高到低，找到第一个"版本组"有 platform=platformKey 或 platform="" 的条目
+		i := 0
+		for i < len(prefixMatches) {
+			curVer := prefixMatches[i].Version
+			var platMatch *RuntimeVersion
+			var emptyMatch *RuntimeVersion
+			j := i
+			for j < len(prefixMatches) && prefixMatches[j].Version == curVer {
+				rv := &prefixMatches[j]
+				if rv.Platform == platformKey {
+					platMatch = rv
+				} else if rv.Platform == "" && emptyMatch == nil {
+					emptyMatch = rv
+				}
+				j++
+			}
+			if platMatch != nil {
+				return platMatch, true, true
+			}
+			if emptyMatch != nil {
+				return emptyMatch, true, true
+			}
+			i = j // 下一版本组
+		}
+	}
+	return nil, false, false
 }
