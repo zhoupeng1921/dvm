@@ -111,8 +111,11 @@ func (c *httpClient) LatestVersions(ctx context.Context, tool string) ([]string,
 	return versions, nil
 }
 
-// compareVersion 按语义分段数值比较两个版本字符串。
+// CompareVersion 按语义分段数值比较两个版本字符串（导出版本，供其他包复用）。
 // 返回值：a > b → +1；a < b → -1；相等 → 0。
+func CompareVersion(a, b string) int { return compareVersion(a, b) }
+
+// compareVersion 返回值：a > b → +1；a < b → -1；相等 → 0。
 // 比较规则：按 "." 切分段；每段优先用整数比较；段数不足的补 0。
 // 非纯数字段回退到字符串字典序比较，保证对任意字符串版本均能稳定排序。
 func compareVersion(a, b string) int {

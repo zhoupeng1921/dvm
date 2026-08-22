@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 )
 
 // BinMap 是可执行文件名→tool 名的映射。
@@ -81,22 +82,37 @@ func (s *jsonStore) Save(bm *BinMap) error {
 }
 
 // Lookup 返回可执行文件对应的 tool 名，未找到返回空串。
+// 查找大小写不敏感，适配 Windows 平台 mvnDebug / mvndebug 这类大小写混合的命令名。
 func Lookup(bm *BinMap, execName string) string {
 	if bm == nil || bm.Entries == nil {
 		return ""
 	}
-	return bm.Entries[execName]
+	if v, ok := bm.Entries[execName]; ok {
+		return v
+	}
+	// 精确命中失败后用小写兜底。
+	key := strings.ToLower(execName)
+	for k, v := range bm.Entries {
+		if strings.ToLower(k) == key {
+			return v
+		}
+	}
+	return ""
 }
 
 // Add 返回添加映射后的新 BinMap 实例（不可变，与 state.SetActive 一致）。
 // 幂等：重复添加相同映射无副作用。
+// 大小写不敏感去重：若 Entries 中已有相同 execName（忽略大小写），则覆盖该原有键为当前 execName。
 func Add(bm *BinMap, execName, tool string) *BinMap {
-	if bm == nil {
-		return &BinMap{Entries: map[string]string{execName: tool}}
-	}
-	entries := make(map[string]string, len(bm.Entries)+1)
-	for k, v := range bm.Entries {
-		entries[k] = v
+	entries := make(map[string]string)
+	if bm != nil {
+		key := strings.ToLower(execName)
+		for k, v := range bm.Entries {
+			if strings.ToLower(k) == key {
+				continue
+			}
+			entries[k] = v
+		}
 	}
 	entries[execName] = tool
 	return &BinMap{Entries: entries}

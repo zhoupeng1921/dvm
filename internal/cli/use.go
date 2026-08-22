@@ -171,10 +171,12 @@ func resolveUseTarget(candidates []runtime.Runtime, tool, version string) (strin
 	}
 
 	var finalMatches []string
+	var isPrefixTier bool
 	for i := 0; i < len(byPriority); i++ {
 		if len(byPriority[i]) > 0 {
 			finalMatches = byPriority[i]
 			sort.Strings(finalMatches)
+			isPrefixTier = (i == 2 || i == 3)
 			break
 		}
 	}
@@ -182,10 +184,21 @@ func resolveUseTarget(candidates []runtime.Runtime, tool, version string) (strin
 	if len(finalMatches) == 0 {
 		return "", fmt.Errorf("运行时未安装: %s@%s", tool, version)
 	}
-	if len(finalMatches) > 1 {
-		return "", fmt.Errorf("版本 %q 有多个已安装版本匹配，请使用完整版本号或目录名: %s", version, strings.Join(finalMatches, ", "))
+	if len(finalMatches) == 1 {
+		return finalMatches[0], nil
 	}
-	return finalMatches[0], nil
+	// 前缀匹配多命中时，与 registry.Resolve 保持一致：选择版本号最高的候选。
+	// 只有非前缀的精确/DirName 命中冲突时才报错（如 21.0.10 vs jdk-21.0.10 的规范化冲突）。
+	if isPrefixTier {
+		best := finalMatches[0]
+		for _, v := range finalMatches[1:] {
+			if registry.CompareVersion(v, best) > 0 {
+				best = v
+			}
+		}
+		return best, nil
+	}
+	return "", fmt.Errorf("版本 %q 有多个已安装版本匹配，请使用完整版本号或目录名: %s", version, strings.Join(finalMatches, ", "))
 }
 
 // prefixMatch 在运行时列表中找到 Version 等于 versionPrefix 或

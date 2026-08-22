@@ -1,4 +1,4 @@
-# DVM end-to-end YAML-provider test (PowerShell 5+ / Windows)
+﻿# DVM end-to-end YAML-provider test (PowerShell 5+ / Windows)
 #
 # What it does:
 #   1. Build THREE real zip payloads in-memory, each mimicking a real release:
@@ -88,6 +88,18 @@ function Assert-Contains {
     Write-Host ("       must contain: $Needle") -ForegroundColor Red
     Write-Host ("       actual text : $Haystack") -ForegroundColor Red
 }
+function Assert-NotContains {
+    param([string]$Name, [string]$Haystack, [string]$Needle)
+    if (-not $Haystack -or -not $Haystack.Contains($Needle)) {
+        $script:PASS_COUNT++
+        Write-Host ("  [PASS #" + $script:PASS_COUNT + "] " + $Name) -ForegroundColor Green
+        return
+    }
+    $script:FAIL_COUNT++
+    Write-Host ("  [FAIL #" + $script:FAIL_COUNT + "] " + $Name) -ForegroundColor Red
+    Write-Host ("       must NOT contain: $Needle") -ForegroundColor Red
+    Write-Host ("       actual text   : $Haystack") -ForegroundColor Red
+}
 function Assert-Exists {
     param([string]$Name, [string]$Path)
     if (Test-Path $Path) {
@@ -97,7 +109,18 @@ function Assert-Exists {
     }
     $script:FAIL_COUNT++
     Write-Host ("  [FAIL #" + $script:FAIL_COUNT + "] " + $Name) -ForegroundColor Red
-    Write-Host ("       expected path to exist: $Path") -ForegroundColor Red
+    Write-Host ("       path missing: $Path") -ForegroundColor Red
+}
+function Assert-NotExists {
+    param([string]$Name, [string]$Path)
+    if (-not (Test-Path $Path)) {
+        $script:PASS_COUNT++
+        Write-Host ("  [PASS #" + $script:PASS_COUNT + "] " + $Name) -ForegroundColor Green
+        return
+    }
+    $script:FAIL_COUNT++
+    Write-Host ("  [FAIL #" + $script:FAIL_COUNT + "] " + $Name) -ForegroundColor Red
+    Write-Host ("       path unexpectedly exists: $Path") -ForegroundColor Red
 }
 function Invoke-DVM {
     param([string[]]$CmdArgs)
@@ -137,6 +160,51 @@ function Invoke-DVM {
     return [pscustomobject]@{ ExitCode = $realExit; Out = $combined }
 }
 
+# Invoke-Shim: 直接跑 shims/<name>.exe 这个 dvm 自拷贝；入口 basename != "dvm"
+# 时 dvm.exe 会走 internal/shim.Router 路由分支而不是 CLI 子命令。
+function Invoke-Shim {
+    param(
+        [string]$ExecName,
+        [string[]]$ShimArgs = @()
+    )
+    $shimPath = Join-Path $SHIMS ($ExecName + ".exe")
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName               = $shimPath
+    $psi.Arguments              = ($ShimArgs | ForEach-Object {
+        if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+    }) -join ' '
+    $psi.WorkingDirectory       = $SANDBOX
+    $psi.UseShellExecute        = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError  = $true
+    $psi.StandardOutputEncoding = $utf8
+    $psi.StandardErrorEncoding  = $utf8
+    $psi.CreateNoWindow         = $true
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    try {
+        [void]$proc.Start()
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $done = $proc.WaitForExit(60000)
+        if (-not $done) { try { $proc.Kill() } catch { } }
+        $proc.WaitForExit()
+        try { [System.Threading.Tasks.Task]::WaitAll($outTask, $errTask, 5000) } catch { }
+        $realExit = $proc.ExitCode
+        $outText  = if ($outTask.IsCompleted) { $outTask.Result } else { '' }
+        $errText  = if ($errTask.IsCompleted) { $errTask.Result } else { '' }
+    } finally {
+        if ($proc) { $proc.Dispose() }
+    }
+    $combined = ($outText + $errText).TrimEnd()
+    if (-not $done) {
+        throw "shim invocation timed out after 60s: $ExecName $($psi.Arguments)`n$combined"
+    }
+    return [pscustomobject]@{ ExitCode = $realExit; Out = $combined }
+}
+
 function New-ZipFromStage {
     param([string]$StageDir, [string]$OutZip)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -156,9 +224,15 @@ try {
     Write-Host ("[e2e-providers] Sandbox : " + $SANDBOX) -ForegroundColor Cyan
 
     Write-Host ""
-    Write-Host "==== [setup] craft 3 fake zips ====" -ForegroundColor Cyan
-    $MZ = [byte[]](0x4D, 0x5A, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04)
-    $BATCH_STUB = [byte[]](0x40, 0x65, 0x63, 0x68, 0x6F, 0x20, 0x6F, 0x66, 0x66)  # "@echo off" bytes, just bytes
+    Write-Host "==== [setup] craft 4 fake zips (jdk / mvn 3.9 / mvn 3.8 / go) ====" -ForegroundColor Cyan
+    $MZ = [byte[]](0x4D, 0x5A, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05)
+    $utf8NoBomLocal = New-Object System.Text.UTF8Encoding $false
+    # Real batch scripts that emit deterministic banners when shim router calls cmd.exe /c.
+    $mvn3916  = "@echo off`r`necho E2E-FAKE-MVN-3.9.16 args=%*`r`nexit /b 0`r`n"
+    $mvn389   = "@echo off`r`necho E2E-FAKE-MVN-3.8.9  args=%*`r`nexit /b 0`r`n"
+    $mvnDbg   = "@echo off`r`necho E2E-FAKE-MVNDEBUG`r`nexit /b 0`r`n"
+    $m2Conf   = "# This is m2.conf - it is NOT an executable and MUST be excluded from scanExecutables`r`nclassworlds 2.0 launcher conf"
+    $settings = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><settings/>"
 
     # --- JDK zip: jdk-21.0.2/bin/{java,javac}.exe (nested dir name matches release) ---
     $stage = Join-Path $SANDBOX "_zip_jdk"
@@ -170,15 +244,34 @@ try {
     Remove-Item -Recurse -Force $stage
     $jdkSha = Get-Sha256Hex $jdkBytes
 
-    # --- Maven zip: apache-maven-3.9.16/bin/mvn.cmd + mvnDebug.cmd (home offset needed) ---
-    $stage = Join-Path $SANDBOX "_zip_mvn"
+    # --- Maven 3.9.16 zip: apache-maven-3.9.16/bin/{mvn,mvnDebug}.cmd + m2.conf + mvnyjp (bare)
+    #     We deliberately include bin/m2.conf here - it must NOT appear in binmap/shims.
+    $MVN_ZIP_3916 = $MVN_ZIP
+    $MVN_ZIP_389  = Join-Path $SANDBOX "_maven389.zip"
+    $stage = Join-Path $SANDBOX "_zip_mvn39"
     $binD  = Join-Path $stage "apache-maven-3.9.16\bin"
     New-Item -ItemType Directory -Force $binD | Out-Null
-    [System.IO.File]::WriteAllBytes((Join-Path $binD "mvn.cmd"), $BATCH_STUB)
-    [System.IO.File]::WriteAllBytes((Join-Path $binD "mvnDebug.cmd"), $BATCH_STUB)
-    $mvnBytes = New-ZipFromStage -StageDir $stage -OutZip $MVN_ZIP
+    [System.IO.File]::WriteAllText((Join-Path $binD "mvn.cmd"),      $mvn3916, $utf8NoBomLocal)
+    [System.IO.File]::WriteAllText((Join-Path $binD "mvnDebug.cmd"), $mvnDbg,  $utf8NoBomLocal)
+    [System.IO.File]::WriteAllText((Join-Path $binD "m2.conf"),      $m2Conf,   $utf8NoBomLocal)
+    [System.IO.File]::WriteAllBytes((Join-Path $binD "mvnyjp"), [byte[]][char[]]"#!/bin/sh`necho E2E-FAKE-MVNYJP`n")
+    $confD = Join-Path $stage "apache-maven-3.9.16\conf"
+    New-Item -ItemType Directory -Force $confD | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $confD "settings.xml"), $settings, $utf8NoBomLocal)
+    $mvn39Bytes = New-ZipFromStage -StageDir $stage -OutZip $MVN_ZIP_3916
     Remove-Item -Recurse -Force $stage
-    $mvnSha = Get-Sha256Hex $mvnBytes
+    $mvn39Sha = Get-Sha256Hex $mvn39Bytes
+
+    # --- Maven 3.8.9 zip: apache-maven-3.8.9/bin/mvn.cmd + mvnDebug.cmd + m2.conf
+    $stage = Join-Path $SANDBOX "_zip_mvn38"
+    $binD  = Join-Path $stage "apache-maven-3.8.9\bin"
+    New-Item -ItemType Directory -Force $binD | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $binD "mvn.cmd"),      $mvn389, $utf8NoBomLocal)
+    [System.IO.File]::WriteAllText((Join-Path $binD "mvnDebug.cmd"), $mvnDbg, $utf8NoBomLocal)
+    [System.IO.File]::WriteAllText((Join-Path $binD "m2.conf"),      $m2Conf,  $utf8NoBomLocal)
+    $mvn38Bytes = New-ZipFromStage -StageDir $stage -OutZip $MVN_ZIP_389
+    Remove-Item -Recurse -Force $stage
+    $mvn38Sha = Get-Sha256Hex $mvn38Bytes
 
     # --- Go zip: go/bin/go.exe, go/bin/gofmt.exe (home=go offset needed) ---
     $stage = Join-Path $SANDBOX "_zip_go"
@@ -190,9 +283,10 @@ try {
     Remove-Item -Recurse -Force $stage
     $goSha = Get-Sha256Hex $goBytes
 
-    Write-Host ("[e2e-providers] jdk sha256 head   = " + $jdkSha.Substring(0,12) + "...") -ForegroundColor DarkGray
-    Write-Host ("[e2e-providers] maven sha256 head = " + $mvnSha.Substring(0,12) + "...") -ForegroundColor DarkGray
-    Write-Host ("[e2e-providers] go sha256 head    = " + $goSha.Substring(0,12) + "...") -ForegroundColor DarkGray
+    Write-Host ("[e2e-providers] jdk sha256 head     = " + $jdkSha.Substring(0,12) + "...") -ForegroundColor DarkGray
+    Write-Host ("[e2e-providers] maven 3.9 sha256 head = " + $mvn39Sha.Substring(0,12) + "...") -ForegroundColor DarkGray
+    Write-Host ("[e2e-providers] maven 3.8 sha256 head = " + $mvn38Sha.Substring(0,12) + "...") -ForegroundColor DarkGray
+    Write-Host ("[e2e-providers] go sha256 head        = " + $goSha.Substring(0,12) + "...") -ForegroundColor DarkGray
 
     # =========================================================================
     # B) Free TCP port + write YAML providers + listener
@@ -229,9 +323,19 @@ versions:
     platform:
       windows-x64:
         url: $BASE/apache-maven-3.9.16-bin.zip
-        sha256: $mvnSha
+        sha256: $mvn39Sha
         archive: zip
         home: apache-maven-3.9.16
+        bin:
+          - bin/mvn.cmd
+          - bin/mvnDebug.cmd
+  "3.8.9":
+    platform:
+      windows-x64:
+        url: $BASE/apache-maven-3.8.9-bin.zip
+        sha256: $mvn38Sha
+        archive: zip
+        home: apache-maven-3.8.9
         bin:
           - bin/mvn.cmd
           - bin/mvnDebug.cmd
@@ -256,18 +360,19 @@ versions:
     [System.IO.File]::WriteAllText((Join-Path $PROVIDER_DIR "go.yaml"),    $goYAML,  $utf8NoBom)
     Write-Host ("[e2e-providers] provider dir = " + $PROVIDER_DIR) -ForegroundColor DarkGray
 
-    # Listener serves three zip routes only (YAML itself is on local disk, not HTTP).
+    # Listener serves FOUR zip routes only (YAML itself is on local disk, not HTTP).
     $LISTENER_CODE = @"
 `$ErrorActionPreference = 'Stop'
-`$JdkBytes  = [System.IO.File]::ReadAllBytes('$JDK_ZIP')
-`$MvnBytes  = [System.IO.File]::ReadAllBytes('$MVN_ZIP')
-`$GoBytes   = [System.IO.File]::ReadAllBytes('$GO_ZIP')
+`$JdkBytes   = [System.IO.File]::ReadAllBytes('$JDK_ZIP')
+`$Mvn39Bytes = [System.IO.File]::ReadAllBytes('$MVN_ZIP_3916')
+`$Mvn38Bytes = [System.IO.File]::ReadAllBytes('$MVN_ZIP_389')
+`$GoBytes    = [System.IO.File]::ReadAllBytes('$GO_ZIP')
 `$Base      = '$BASE/'
 `$listener  = New-Object System.Net.HttpListener
 `$listener.Prefixes.Add(`$Base)
 `$listener.Start()
 Write-Host ('LISTENING ' + `$Base)
-for (`$i = 0; `$i -lt 64; `$i++) {
+for (`$i = 0; `$i -lt 96; `$i++) {
     try { `$ctx = `$listener.GetContext() } catch { break }
     `$req  = `$ctx.Request
     `$resp = `$ctx.Response
@@ -281,8 +386,13 @@ for (`$i = 0; `$i -lt 64; `$i++) {
             }
             '/apache-maven-3.9.16-bin.zip' {
                 `$resp.ContentType = 'application/zip'
-                `$resp.ContentLength64 = `$MvnBytes.Length
-                `$resp.OutputStream.Write(`$MvnBytes, 0, `$MvnBytes.Length)
+                `$resp.ContentLength64 = `$Mvn39Bytes.Length
+                `$resp.OutputStream.Write(`$Mvn39Bytes, 0, `$Mvn39Bytes.Length)
+            }
+            '/apache-maven-3.8.9-bin.zip' {
+                `$resp.ContentType = 'application/zip'
+                `$resp.ContentLength64 = `$Mvn38Bytes.Length
+                `$resp.OutputStream.Write(`$Mvn38Bytes, 0, `$Mvn38Bytes.Length)
             }
             '/go1.24.6.windows-amd64.zip' {
                 `$resp.ContentType = 'application/zip'
@@ -371,52 +481,115 @@ try { `$listener.Stop() } catch {}
         Assert-Contains ("T8 #4b: aggregated tools include " + $needle) $r.Out $needle
     }
 
-    # registry list should produce same tool rows via aggregator
+    # registry list should produce same tool rows via aggregator.
+    # NEW T16: maven now publishes BOTH 3.9.16 AND 3.8.9 (so prefix maven@3 has 2 candidates).
     $r = Invoke-DVM @("registry", "list")
     Assert-Eq "T8 #5: dvm registry list exit=0" 0 $r.ExitCode
-    foreach ($needle in @("jdk: 21.0.2", "maven: 3.9.16", "go: 1.24.6")) {
+    # aggregator prints "maven: 3.8.9, 3.9.16" on single line, so both version numbers still
+    # appear as substrings alongside the "maven:" label.
+    foreach ($needle in @("jdk: 21.0.2", "go: 1.24.6", "maven:", "3.9.16", "3.8.9")) {
         Assert-Contains ("T8 #5b: registry list includes " + $needle) $r.Out $needle
     }
 
-    # Install three tools
-    foreach ($spec in @("jdk@21.0.2", "maven@3.9.16", "go@1.24.6")) {
+    # Install four tools - note maven goes via VERSION PREFIX (maven@3 -> highest 3.x = 3.9.16)
+    $installOrder = @("jdk@21.0.2", "maven@3", "go@1.24.6", "maven@3.8.9")
+    foreach ($spec in $installOrder) {
         $r = Invoke-DVM @("install", $spec)
-        Assert-Eq ("T8 #" + (6 + $script:FAIL_COUNT) + ": dvm install $spec exit=0") 0 $r.ExitCode
-        Assert-Contains ("T8 #" + (6 + $script:FAIL_COUNT) + "b: install prints Installed: " + $spec) $r.Out ("Installed: " + $spec)
+        Assert-Eq ("T8 #6/9: dvm install $spec exit=0") 0 $r.ExitCode
+        if ($spec -eq "maven@3") {
+            # Key regression: prefix input -> installer resolved to exact, dir named 3.9.16.
+            Assert-Contains ("T8 #6/9b: install maven@3 echoed Installed: maven@3.9.16 exact") $r.Out "Installed: maven@3.9.16"
+        } else {
+            Assert-Contains ("T8 #6/9b: install prints Installed: $spec") $r.Out ("Installed: " + $spec)
+        }
     }
 
-    # 9th block: runtime dirs exist at canonical paths (home offset yields flat home dirs)
-    Assert-Exists "T8 #9a: runtimes/jdk/21.0.2 exists (home=jdk-21.0.2 -> bin/java.exe)" (Join-Path $RUNTIMES "jdk\21.0.2\bin\java.exe")
-    Assert-Exists "T8 #9b: runtimes/maven/3.9.16/bin/mvn.cmd exists via home offset"         (Join-Path $RUNTIMES "maven\3.9.16\bin\mvn.cmd")
-    Assert-Exists "T8 #9c: runtimes/go/1.24.6/bin/go.exe exists via home offset"             (Join-Path $RUNTIMES "go\1.24.6\bin\go.exe")
+    # Block runtime dirs exist at canonical paths (home offset yields flat home dirs)
+    Assert-Exists "T8 #10a: runtimes/jdk/21.0.2/bin/java.exe"              (Join-Path $RUNTIMES "jdk\21.0.2\bin\java.exe")
+    Assert-Exists "T8 #10b: runtimes/maven/3.9.16/bin/mvn.cmd (from maven@3 prefix -> exact 3.9.16 dir)" (Join-Path $RUNTIMES "maven\3.9.16\bin\mvn.cmd")
+    Assert-Exists "T8 #10c: runtimes/maven/3.8.9/bin/mvn.cmd (separate exact installed)"        (Join-Path $RUNTIMES "maven\3.8.9\bin\mvn.cmd")
+    Assert-Exists "T8 #10d: runtimes/go/1.24.6/bin/go.exe"                 (Join-Path $RUNTIMES "go\1.24.6\bin\go.exe")
+    Assert-Exists "T8 #10e: runtimes/maven/3.9.16/bin/m2.conf PRESENT on disk (for blacklist check)" (Join-Path $RUNTIMES "maven\3.9.16\bin\m2.conf")
 
-    # Cache/downloads should contain 3 zip files at the end of install chain
+    # ---- T16 PREFIX NAMING ASSERTION: must NOT have maven/3/ or maven/3.9/ folder ----
+    Assert-NotExists "T8 #10f: NO maven/3/ dir created by maven@3 (must always use EXACT resolved name)" (Join-Path $RUNTIMES "maven\3")
+    Assert-NotExists "T8 #10g: NO maven/3.9/ dir created by maven@3"                                       (Join-Path $RUNTIMES "maven\3.9")
+
+    # Cache/downloads should contain 4 zip files (jdk / mvn 39 / mvn 38 / go)
     if (Test-Path $DOWNLOADS) {
         $cacheZips = @(Get-ChildItem $DOWNLOADS -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".zip" })
     } else {
         $cacheZips = @()
     }
-    Assert-Eq "T8 #10: cache/downloads/ contains 3 zips (3 install calls)" 3 $cacheZips.Count
+    Assert-Eq "T8 #11: cache/downloads/ contains 4 zips (4 install calls: jdk/mvn39/mvn38/go)" 4 $cacheZips.Count
 
-    # `dvm list` shows 3 tools with versions
+    # `dvm list` shows 3 tools with 4 versions (maven has 2)
     $r = Invoke-DVM @("list")
-    Assert-Eq "T8 #11: dvm list exit=0" 0 $r.ExitCode
-    foreach ($needle in @("jdk", "21.0.2", "maven", "3.9.16", "go", "1.24.6")) {
-        Assert-Contains ("T8 #11b: dvm list includes " + $needle) $r.Out $needle
+    Assert-Eq "T8 #12: dvm list exit=0" 0 $r.ExitCode
+    foreach ($needle in @("jdk", "21.0.2", "maven", "3.9.16", "3.8.9", "go", "1.24.6")) {
+        Assert-Contains ("T8 #12b: dvm list includes " + $needle) $r.Out $needle
     }
 
-    # shims + binmap: 6 executables total (jdk 2 + mvn 2 + go 2). DVM shims always produce .exe
-    # regardless of original archive extension (mvn.cmd -> mvn.exe shim), so we assert .exe only.
-    Assert-Exists "T8 #12a: shims/java.exe"     (Join-Path $SHIMS "java.exe")
-    Assert-Exists "T8 #12b1: shims/javac.exe"    (Join-Path $SHIMS "javac.exe")
-    Assert-Exists "T8 #12b2: shims/mvn.exe"      (Join-Path $SHIMS "mvn.exe")
-    Assert-Exists "T8 #12b3: shims/mvnDebug.exe" (Join-Path $SHIMS "mvnDebug.exe")
-    Assert-Exists "T8 #12c1: shims/go.exe"       (Join-Path $SHIMS "go.exe")
-    Assert-Exists "T8 #12c2: shims/gofmt.exe"    (Join-Path $SHIMS "gofmt.exe")
+    # activate jdk + maven (prefix resolve use maven 3.9) + go -> so shims route later
+    $r = Invoke-DVM @("use", "jdk@21.0.2")
+    Assert-Eq "T8 #12c: dvm use jdk@21.0.2 exit=0" 0 $r.ExitCode
+    $r = Invoke-DVM @("use", "maven@3")
+    Assert-Eq "T8 #12d: dvm use maven@3 (prefix) exit=0" 0 $r.ExitCode
+    Assert-Contains "T8 #12e: use maven@3 resolves to 3.9.16 (latest)" $r.Out "Now using: maven 3.9.16"
+    $r = Invoke-DVM @("use", "go@1.24.6")
+    Assert-Eq "T8 #12f: dvm use go@1.24.6 exit=0" 0 $r.ExitCode
+
+    # shims + binmap: jdk 2 (.exe) + mvn 3 (mvn/mvnDebug.cmd → strip ext, mvnyjp bare) + go 2 = 7 total
+    # DVM shims always produce .exe regardless of original archive extension (mvn.cmd -> mvn.exe shim).
+    Assert-Exists "T8 #13a: shims/java.exe"       (Join-Path $SHIMS "java.exe")
+    Assert-Exists "T8 #13b1: shims/javac.exe"      (Join-Path $SHIMS "javac.exe")
+    Assert-Exists "T8 #13b2: shims/mvn.exe"        (Join-Path $SHIMS "mvn.exe")
+    Assert-Exists "T8 #13b3: shims/mvnDebug.exe"   (Join-Path $SHIMS "mvnDebug.exe")
+    Assert-Exists "T8 #13b4: shims/mvnyjp.exe"     (Join-Path $SHIMS "mvnyjp.exe")
+    Assert-Exists "T8 #13c1: shims/go.exe"         (Join-Path $SHIMS "go.exe")
+    Assert-Exists "T8 #13c2: shims/gofmt.exe"      (Join-Path $SHIMS "gofmt.exe")
+    # ---- T16 BLACKLIST REGRESSION ----
+    Assert-NotExists "T8 #13d: NO shims/m2.conf.exe (bin/m2.conf in zip = non-executable, MUST skip)" (Join-Path $SHIMS "m2.conf.exe")
+    Assert-NotExists "T8 #13e: NO shims/settings.exe (conf/settings.xml at nested path)"            (Join-Path $SHIMS "settings.exe")
+
     $bmRaw = if (Test-Path $BINMAP_FILE) { Get-Content $BINMAP_FILE -Raw } else { "" }
-    foreach ($needle in @('"java": "jdk"', '"mvn": "maven"', '"go": "go"')) {
-        Assert-Contains ("T8 #12d: binmap includes " + $needle) $bmRaw $needle
+    foreach ($needle in @('"java": "jdk"', '"mvn": "maven"', '"mvnDebug": "maven"', '"mvnyjp": "maven"', '"go": "go"')) {
+        Assert-Contains ("T8 #13f: binmap includes " + $needle) $bmRaw $needle
     }
+    # T16 BLACKLIST BINMAP
+    if ($bmRaw.Contains('"m2.conf"') -or $bmRaw.Contains('settings.xml')) {
+        $script:FAIL_COUNT++
+        Write-Host ("  [FAIL #" + $script:FAIL_COUNT + "] T8 #13g: binmap contains non-executable key (m2.conf / settings.xml)") -ForegroundColor Red
+    } else {
+        $script:PASS_COUNT++
+        Write-Host ("  [PASS #" + $script:PASS_COUNT + "] T8 #13g: binmap has no m2.conf / settings.xml keys (blacklist works)") -ForegroundColor Green
+    }
+
+    # =========================================================================
+    # BLOCK 14 - SHIM ROUTING (T16 .cmd route through cmd.exe /c)
+    # =========================================================================
+    Write-Host ""
+    Write-Host "==== [drive block 14] shim route .cmd mvn.exe -> bin/mvn.cmd ====" -ForegroundColor Cyan
+
+    $r = Invoke-Shim -ExecName "mvn"
+    Assert-Eq "T8 #14a: mvn shim exit=0" 0 $r.ExitCode
+    Assert-Contains "T8 #14b: mvn shim routed to maven 3.9.16 banner (E2E-FAKE-MVN-3.9.16)" $r.Out "E2E-FAKE-MVN-3.9.16"
+
+    $r = Invoke-Shim -ExecName "mvn" -ShimArgs @("clean", "install", "-DskipTests")
+    Assert-Eq "T8 #14c: mvn shim with args exit=0" 0 $r.ExitCode
+    Assert-Contains "T8 #14d: mvn shim forwards args as batch %*: contains clean install -DskipTests" $r.Out "clean install -DskipTests"
+
+    $r = Invoke-Shim -ExecName "mvnDebug"
+    Assert-Eq "T8 #14e: mvnDebug shim exit=0" 0 $r.ExitCode
+    Assert-Contains "T8 #14f: mvnDebug shim banner E2E-FAKE-MVNDEBUG" $r.Out "E2E-FAKE-MVNDEBUG"
+
+    # Switch to maven 3.8.9 -> shim reroutes to 3.8.9 banner through current state
+    $r = Invoke-DVM @("use", "maven@3.8.9")
+    Assert-Eq "T8 #14g: use maven@3.8.9 exit=0" 0 $r.ExitCode
+    $r = Invoke-Shim -ExecName "mvn"
+    Assert-Eq "T8 #14h: after 3.8.9 switch mvn shim exit=0" 0 $r.ExitCode
+    Assert-Contains    "T8 #14i: after 3.8.9 switch mvn routes to 3.8.9 banner"     $r.Out "E2E-FAKE-MVN-3.8.9"
+    Assert-NotContains "T8 #14j: after 3.8.9 switch mvn no longer echoes 3.9 banner" $r.Out "E2E-FAKE-MVN-3.9.16"
 
     # =========================================================================
     # FINAL SUMMARY
