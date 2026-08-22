@@ -243,9 +243,9 @@ func TestUpdateCmd_HasForceFlag(t *testing.T) {
 }
 
 // TestUpdateCheck_ExitCodeSentinel 验证：
-// 1) ErrHasUpgrades 哨兵可被 errors.Is 匹配，空 Error 消息不打印到 stderr；
-// 2) 模拟 runUpdateCheck 的返回逻辑：有可升级项时应当返回 ErrHasUpgrades 哨兵（exitcode=1），
-//    全部最新时返回 nil（exitcode=0）。
+//  1. ErrHasUpgrades 哨兵可被 errors.Is 匹配，空 Error 消息不打印到 stderr；
+//  2. 模拟 runUpdateCheck 的返回逻辑：有可升级项时应当返回 ErrHasUpgrades 哨兵（exitcode=1），
+//     全部最新时返回 nil（exitcode=0）。
 func TestUpdateCheck_ExitCodeSentinel(t *testing.T) {
 	if ErrHasUpgrades == nil {
 		t.Fatal("ErrHasUpgrades 哨兵未定义")
@@ -430,4 +430,3 @@ func TestVersionLess_Smoke(t *testing.T) {
 		t.Error("21 < 11 不应成立")
 	}
 }
-

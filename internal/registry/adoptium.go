@@ -14,12 +14,12 @@ import (
 // AdoptiumBackend 是「实时 JDK 源」：直接查询 Adoptium API 获取可用版本与下载元数据，
 // 不再依赖手工维护的 YAML provider（规则 8：版本与下载地址全部来自运行时数据）。
 type AdoptiumBackend struct {
-	apiBase  string   // Adoptium API 基地址，来自 config.toml（jdk_api），非硬编码
-	download string   // "" | "official" | 镜像名（jdk_mirrors 中定义）| 完整基地址（jdk_download）
+	apiBase  string            // Adoptium API 基地址，来自 config.toml（jdk_api），非硬编码
+	download string            // "" | "official" | 镜像名（jdk_mirrors 中定义）| 完整基地址（jdk_download）
 	mirrors  map[string]string // 名字 -> 镜像基地址（来自 config.toml jdk_mirrors）
 	fetcher  Fetcher
-	goos     string   // 注入平台便于测试；默认 runtime.GOOS
-	goarch   string   // 注入平台便于测试；默认 runtime.GOARCH
+	goos     string // 注入平台便于测试；默认 runtime.GOOS
+	goarch   string // 注入平台便于测试；默认 runtime.GOARCH
 }
 
 // NewAdoptiumBackend 创建 Adoptium 实时 JDK Backend。
@@ -251,7 +251,7 @@ func (b *AdoptiumBackend) resolveDownloadBase() string {
 type adoptiumAsset struct {
 	ReleaseName string `json:"release_name"`
 	VersionData struct {
-		Major           int    `json:"major"`
+		Major          int    `json:"major"`
 		OpenJDKVersion string `json:"openjdk_version"`
 	} `json:"version_data"`
 	Binaries []struct {
@@ -295,8 +295,9 @@ func adoptiumPlatform(goos, goarch string) (osName, arch, dvmKey string, ok bool
 }
 
 // normalizeAdoptiumVersion 把 openjdk_version 规范化为 DVM 版本号：
-//   "21.0.12.1+1-LTS" -> "21.0.12.1"
-//   "21.0.12+8"       -> "21.0.12"
+//
+//	"21.0.12.1+1-LTS" -> "21.0.12.1"
+//	"21.0.12+8"       -> "21.0.12"
 func normalizeAdoptiumVersion(openjdkVersion string) string {
 	v := strings.TrimSpace(openjdkVersion)
 	if i := strings.IndexByte(v, '-'); i >= 0 {

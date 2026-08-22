@@ -11,13 +11,15 @@ import (
 // OracleBackend 提供 Oracle 官方 JDK 下载源。
 // 目录布局：https://download.oracle.com/java/{major}/latest/jdk-{major}_{os}-{arch}_bin.{ext}
 // （用户给出的 jdk-26_windows-x64_bin.zip 已验证可下载；21/17 为 Oracle 官方长期支持版本，
-//  同样使用 latest 固定模式；11/8 需账号认证不在此列。）
+//
+//	同样使用 latest 固定模式；11/8 需账号认证不在此列。）
+//
 // 基地址默认官方 https://download.oracle.com/java，可通过 jdk_download 自定义镜像基地址覆盖。
 type OracleBackend struct {
-	base     string
-	majors   []int // Oracle 官方 latest 渠道可用的大版本
-	goos     string
-	goarch   string
+	base   string
+	majors []int // Oracle 官方 latest 渠道可用的大版本
+	goos   string
+	goarch string
 }
 
 // NewOracleBackend 创建 Oracle 官方 JDK Backend。base 为空时使用官方基地址。
@@ -36,7 +38,7 @@ func NewOracleBackend(base string) *OracleBackend {
 // Priority 实现 PriorityBackend：实时源较高优先级，聚合时覆盖同版本静态 registry 条目。
 func (b *OracleBackend) Priority() int { return 10 }
 
-func (b *OracleBackend) Source() string     { return "Oracle-JDK " + b.base }
+func (b *OracleBackend) Source() string       { return "Oracle-JDK " + b.base }
 func (b *OracleBackend) providerFile() string { return "oracle" }
 
 // Load 生成 Oracle 官方可下载版本清单。

@@ -29,7 +29,7 @@ var registrySetCmd = &cobra.Command{
 	Short: "设置 TOML registry endpoint URL（legacy）",
 	Long: `将 TOML manifest endpoint URL 写入 ~/.dvm/config.toml 的 registry.url 字段。
 
-建议新用户优先使用 YAML provider 机制（`+"`dvm provider add`"+`）。
+建议新用户优先使用 YAML provider 机制（` + "`dvm provider add`" + `）。
 
 例如：
   dvm registry set https://example.org/manifest.toml`,
@@ -60,7 +60,7 @@ var registrySetCmd = &cobra.Command{
 var registryGetCmd = &cobra.Command{
 	Use:   "get",
 	Short: "显示当前 TOML endpoint URL（legacy）",
-	Long: "仅输出 config.toml 中 registry.url 字段的值，便于脚本消费；provider 相关入口请使用 `dvm provider list`。",
+	Long:  "仅输出 config.toml 中 registry.url 字段的值，便于脚本消费；provider 相关入口请使用 `dvm provider list`。",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		paths := system.NewPathsResolver(system.NewOSHomeResolver())
 		p, err := paths.Paths()

@@ -13,10 +13,13 @@ import (
 
 // currentCmd 实现 `dvm current [tool]`。
 // 无参数时：读取 ~/.dvm/state.json，按 tool 名排序输出所有激活版本。
-//   jdk 21.0.2
-//   python 3.12
+//
+//	jdk 21.0.2
+//	python 3.12
+//
 // 有参数时：仅输出指定 tool 的激活版本（便于脚本解析）。
-//   dvm current jdk  → "jdk 21.0.2" 或 "No active version for jdk."
+//
+//	dvm current jdk  → "jdk 21.0.2" 或 "No active version for jdk."
 //
 // 未激活（Active 不存在条目或版本为空）一律输出明确的 "No active ..." 提示，
 // 不会再输出残缺的 "jdk" 单行。

@@ -263,13 +263,13 @@ func NewAggregatorClient(backends ...Backend) Client {
 
 // Conflict 描述 (Tool,Version,Platform) 相同的两个冲突条目及其来源。
 type Conflict struct {
-	Tool      string
-	Version   string
-	Platform  string
-	SourceA   string
-	SourceB   string
-	URLA      string
-	URLB      string
+	Tool     string
+	Version  string
+	Platform string
+	SourceA  string
+	SourceB  string
+	URLA     string
+	URLB     string
 }
 
 // AggregateError 聚合 Fetch 期间的冲突集合，信息与 phase7 归一化冲突风格一致。
@@ -411,7 +411,7 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 // 平台匹配优先级（每一级版本挑选时都执行）：
 //  1. 本平台（runtime.GOOS/GOARCH 生成 key）具体条目
 //  2. Platform 空（老 TOML 通配条目）
-//  都不存在 → 错误。
+//     都不存在 → 错误。
 func (a *AggregatorClient) Resolve(ctx context.Context, tool, version string) (*RuntimeVersion, error) {
 	m, err := a.Fetch(ctx)
 	if err != nil {
@@ -487,7 +487,7 @@ func NewClientFromConfig(cfg *config.Config, baseDir string, fetcher Fetcher) Cl
 		}
 		// 多工具实时源：node/go/python/rust（registry.runtime_api[tool] 配置官方 API 入口）。
 		// 下载源选择 runtime_download[tool] 支持 official / 镜像名 / 完整镜像基地址。
-		for _, tool := range []string{"node", "go", "python", "rust"} {
+		for _, tool := range []string{"node", "go", "python", "rust", "yarn", "pnpm"} {
 			api := strings.TrimSpace(cfg.Registry.RuntimeAPI[tool])
 			// 用户选了下载源（runtime_download）但未配 API 时，用内置官方基地址兜底，
 			// 使“选源后即可查询实时版本”。

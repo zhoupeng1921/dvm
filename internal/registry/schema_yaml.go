@@ -26,6 +26,7 @@ type PlatformMap map[string]PlatformArtifact
 // versionEntry 是 YAML 中每个 version 值的形态：
 //   - 可能直接就是 PlatformMap（maven.yaml / go.yaml 风格）
 //   - 也可能外层再套一个 platform: 键（jdk.yaml 用户示例风格）
+//
 // 解析时两种都接受；yaml.v3 会按字段 tag 尽量匹配。
 type versionEntry struct {
 	// 直接映射形态：{windows-x64: {...}, linux-x64: {...}}

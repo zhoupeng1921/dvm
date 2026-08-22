@@ -12,8 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"reflect"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -401,11 +401,11 @@ func TestScanExecutables_SkipsNonExecutablesInBin(t *testing.T) {
 
 	// 放几类典型文件：批处理 / PE 可执行 / 配置文件 / 数据文件 / 裸名脚本。
 	files := []string{
-		"mvn.cmd",      // Windows 批处理（可执行）
-		"mvn.bat",      // Windows 旧批处理（可执行）
-		"java.exe",     // PE 可执行
-		"m2.conf",      // Maven 配置（非可执行，黑名单）
-		"settings.xml", // Maven 配置（非可执行，黑名单）
+		"mvn.cmd",            // Windows 批处理（可执行）
+		"mvn.bat",            // Windows 旧批处理（可执行）
+		"java.exe",           // PE 可执行
+		"m2.conf",            // Maven 配置（非可执行，黑名单）
+		"settings.xml",       // Maven 配置（非可执行，黑名单）
 		"logging.properties", // .properties 也应被黑名单剔除
 	}
 	for _, f := range files {
@@ -507,6 +507,7 @@ func (e *errHomeResolver) HomeDir() (string, error) {
 //   - existing 记录调用前"已存在"的 shim 名（由测试提前注入）。
 //   - generated 记录所有通过 Generate 新增的 shim 名（去重，不记录重复调用）。
 //   - removed 记录 Remove 的调用参数。
+//
 // List 返回 existing + generated 的并集（按字典序排序）。
 type fakeShimManager struct {
 	existing  []string

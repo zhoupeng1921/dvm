@@ -21,14 +21,19 @@ import (
 
 // RuntimeMirrorPresets 内置各工具预设镜像（"tool:mirror" -> 镜像基地址）。
 // 已验证可用的镜像（tuna 目录布局与官方一致）：
-//   tuna:node   -> 清华 TUNA Node 镜像（同 nodejs.org/dist 布局）
+//
+//	tuna:node   -> 清华 TUNA Node 镜像（同 nodejs.org/dist 布局）
 var RuntimeMirrorPresets = map[string]string{
-	"node:tuna":    "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release",
-	"node:aliyun":  "https://mirrors.aliyun.com/nodejs-release",
-	"go:aliyun":    "https://mirrors.aliyun.com/golang",
-	"go:ustc":      "https://mirrors.ustc.edu.cn/golang",
-	"python:tuna":  "https://mirrors.tuna.tsinghua.edu.cn/python",
-	"rust:ustc":    "https://mirrors.ustc.edu.cn/rust-static",
+	"node:tuna":      "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release",
+	"node:aliyun":    "https://mirrors.aliyun.com/nodejs-release",
+	"go:aliyun":      "https://mirrors.aliyun.com/golang",
+	"go:ustc":        "https://mirrors.ustc.edu.cn/golang",
+	"python:tuna":    "https://mirrors.tuna.tsinghua.edu.cn/python",
+	"rust:ustc":      "https://mirrors.ustc.edu.cn/rust-static",
+	"yarn:npmmirror": "https://registry.npmmirror.com",
+	"yarn:official":  "https://registry.yarnpkg.com",
+	"pnpm:npmmirror": "https://registry.npmmirror.com",
+	"pnpm:official":  "https://registry.npmjs.org",
 }
 
 // MergeRuntimePresetMirrors 返回预设+自定义合并后的镜像表（自定义同名覆盖）。
@@ -129,8 +134,12 @@ func (b *RuntimeBackend) Load(ctx context.Context) (*Manifest, error) {
 		return b.loadPython(ctx)
 	case "rust":
 		return b.loadRust(ctx)
+	case "yarn":
+		return b.loadNpmPkg(ctx)
+	case "pnpm":
+		return b.loadNpmPkg(ctx)
 	default:
-		return nil, fmt.Errorf("不支持的 runtime 工具: %q（支持 node/go/python/rust）", b.tool)
+		return nil, fmt.Errorf("不支持的 runtime 工具: %q（支持 node/go/python/rust/yarn/pnpm）", b.tool)
 	}
 }
 
@@ -513,6 +522,84 @@ func (b *RuntimeBackend) rustDvmKey() string {
 	return "unknown"
 }
 
+// -------------------- yarn / pnpm（npm registry 包） --------------------
+
+// npmPkgEntry 是 registry.npmjs.org/<pkg> JSON 的版本摘要子集。
+type npmPkgEntry struct {
+	Version string `json:"version"`
+	Dist    struct {
+		Tarball string `json:"tarball"`
+		Shasum  string `json:"shasum"`
+	} `json:"dist"`
+}
+
+func (b *RuntimeBackend) loadNpmPkg(ctx context.Context) (*Manifest, error) {
+	metaURL := b.apiBase + "/" + b.tool
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		// 镜像（npmmirror / yarnpkg）与 registry.npmjs.org 同构提供 <pkg> JSON
+		metaURL = base + "/" + b.tool
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Versions map[string]npmPkgEntry `json:"versions"`
+	}
+	if derr := json.Unmarshal(body, &doc); derr != nil {
+		return nil, fmt.Errorf("解析 %s npm registry JSON 失败: %w", b.tool, derr)
+	}
+	if len(doc.Versions) == 0 {
+		return nil, fmt.Errorf("解析 %s npm registry JSON 失败：versions 为空", b.tool)
+	}
+	manifest := &Manifest{}
+	for v, e := range doc.Versions {
+		if strings.Contains(v, "-") {
+			// 跳过 beta/rc/canary 等预发布
+			continue
+		}
+		if e.Dist.Tarball == "" {
+			continue
+		}
+		// npm registry 的 shasum 是 sha1（下载器仅支持 sha256/sha512），
+		// 故不声明 HashAlgo/HashHex（空=跳过校验并告警），保证安装可继续。
+		manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
+			Tool:         b.tool,
+			Version:      v,
+			URL:          e.Dist.Tarball,
+			Archive:      "tar.gz",
+			Platform:     b.npmPlatform(),
+			Bin:          b.npmBin(),
+			ProviderFile: b.providerFile(),
+		})
+	}
+	return manifest, nil
+}
+
+// npmPlatform 统一为当前平台（yarn/pnpm 包是跨平台 JS，平台不影响可执行文件布局）。
+func (b *RuntimeBackend) npmPlatform() string {
+	switch b.goos {
+	case "windows":
+		return "windows-x64"
+	case "linux":
+		return "linux-x64"
+	case "darwin":
+		return "darwin-x64"
+	}
+	return "unknown"
+}
+
+// npmBin 返回 yarn/pnpm 包安装后根目录下的可执行文件名（Windows 与 Unix 一致）。
+func (b *RuntimeBackend) npmBin() []string {
+	switch b.tool {
+	case "yarn":
+		return []string{"bin/yarn.js"}
+	case "pnpm":
+		return []string{"bin/pnpm.cjs", "bin/pnpx.cjs"}
+	}
+	return nil
+}
+
 // -------------------- helpers --------------------
 
 func (b *RuntimeBackend) downloadBase() string {
@@ -545,7 +632,6 @@ func (b *RuntimeBackend) fetchRaw(ctx context.Context, url string) ([]byte, erro
 var _ Backend = (*RuntimeBackend)(nil)
 var _ PriorityBackend = (*RuntimeBackend)(nil)
 
-
 // RuntimeOfficialAPIs 内置各工具的官方元数据 API 默认基地址。
 // 用户明确要求“选了下载源即可查询实时版本”，故 download 已配置而 runtime_api 未配置时，
 // 由 NewClientFromConfig 兜底使用此表（规则 8 由 build.ps1 预设放行处理）。
@@ -554,4 +640,6 @@ var RuntimeOfficialAPIs = map[string]string{
 	"go":     "https://go.dev/dl",
 	"python": "https://www.python.org/ftp/python",
 	"rust":   "https://static.rust-lang.org/dist",
+	"yarn":   "https://registry.npmjs.org",
+	"pnpm":   "https://registry.npmjs.org",
 }

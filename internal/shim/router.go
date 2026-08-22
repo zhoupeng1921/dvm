@@ -30,10 +30,10 @@ type Router interface {
 
 // defaultRouter 是 Router 的默认实现。
 type defaultRouter struct {
-	paths    system.PathsResolver
-	store    state.Store
-	binmap   binmap.Store
-	exec     ExecFunc
+	paths  system.PathsResolver
+	store  state.Store
+	binmap binmap.Store
+	exec   ExecFunc
 }
 
 // NewRouter 创建 Router。
@@ -99,6 +99,7 @@ func (r *defaultRouter) Route(progName string, args []string) (int, error) {
 //  1. 标准目录 p.RuntimePath(tool, version) 下先找 <execName>[.exe] / bin/<execName>[.exe]（dvm install 产物）。
 //  2. 若找不到，回退扫描该 tool 下全部已安装版本，按"规范化 Version == version"找到真实 Path，
 //     再重复上述候选路径搜索（兼容手动解压的 <tool>-<version> 前缀目录名）。
+//
 // 双通道语义与 runtime.Manager.Exists 保持一致。
 func findRuntimeBinary(p system.DvmPaths, tool, version, execName string) (string, error) {
 	roots := make([]string, 0, 2)
@@ -169,6 +170,9 @@ func candidateBinaryPaths(root, execName string) []string {
 			execName + ".exe",
 			execName + ".cmd",
 			execName + ".bat",
+			execName + ".js",
+			execName + ".cjs",
+			execName + ".mjs",
 			execName,
 		}
 	} else {
@@ -204,6 +208,12 @@ func defaultExec(path string, args []string) (int, error) {
 			full = append(full, "/D", "/E:ON", "/V:OFF", "/C", path)
 			full = append(full, args...)
 			cmd = exec.Command("cmd.exe", full...)
+		} else if strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".cjs") || strings.HasSuffix(lower, ".mjs") {
+			// yarn/pnpm 是 Node 脚本：用 node 解释器启动（通过 PATH 找到 node shim）。
+			full := make([]string, 0, len(args)+2)
+			full = append(full, path)
+			full = append(full, args...)
+			cmd = exec.Command("node", full...)
 		} else {
 			cmd = exec.Command(path, args...)
 		}

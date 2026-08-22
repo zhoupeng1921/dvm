@@ -187,7 +187,7 @@ func TestRouter_RoutePrefersRootOverBin(t *testing.T) {
 	r, p, fe := newTestRouter(t, &fakeStore{st: st}, nil)
 	// 同时在 root 和 bin 下创建 binary，应优先 root。
 	rootBin := createRuntimeBinary(t, p, "java", "21", false) // root
-	createRuntimeBinary(t, p, "java", "21", true)              // bin
+	createRuntimeBinary(t, p, "java", "21", true)             // bin
 
 	_, err := r.Route("java", nil)
 	if err != nil {
@@ -507,7 +507,7 @@ func TestRouter_RouteBinmapStoreError(t *testing.T) {
 
 func TestRouter_RouteBinmapHitButNoActiveVersion(t *testing.T) {
 	bm := &binmap.BinMap{Entries: map[string]string{"java": "jdk"}}
-	st := &state.State{Active: map[string]string{}}  // jdk 未激活
+	st := &state.State{Active: map[string]string{}} // jdk 未激活
 	r, _, _ := newTestRouter(t, &fakeStore{st: st}, &fakeBinmapStore{bm: bm})
 	_, err := r.Route("java", nil)
 	if err == nil {

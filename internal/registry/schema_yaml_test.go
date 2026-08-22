@@ -218,10 +218,10 @@ versions:
 // normalizeHome："." 与空串统一归为空，便于 installer 判空即归档根。
 func Test_normalizeHome(t *testing.T) {
 	cases := map[string]string{
-		".":         "",
-		"":          "",
-		"pkg/jdk":   "pkg/jdk",
-		"pkg/jdk/":  "pkg/jdk",
+		".":          "",
+		"":           "",
+		"pkg/jdk":    "pkg/jdk",
+		"pkg/jdk/":   "pkg/jdk",
 		"pkg\\jdk\\": "pkg\\jdk",
 	}
 	for in, want := range cases {

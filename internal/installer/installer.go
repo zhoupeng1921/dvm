@@ -1322,7 +1322,7 @@ func isLikelyNonExecutableConf(name string) bool {
 func isExecutable(name string, mode os.FileMode) bool {
 	if goruntime.GOOS == "windows" {
 		lower := strings.ToLower(name)
-		for _, ext := range []string{".exe", ".bat", ".cmd"} {
+		for _, ext := range []string{".exe", ".bat", ".cmd", ".js", ".cjs", ".mjs"} {
 			if strings.HasSuffix(lower, ext) {
 				return true
 			}
@@ -1336,7 +1336,7 @@ func isExecutable(name string, mode os.FileMode) bool {
 func stripExecExt(name string) string {
 	if goruntime.GOOS == "windows" {
 		lower := strings.ToLower(name)
-		for _, ext := range []string{".exe", ".bat", ".cmd"} {
+		for _, ext := range []string{".exe", ".bat", ".cmd", ".js", ".cjs", ".mjs"} {
 			if strings.HasSuffix(lower, ext) {
 				return name[:len(name)-len(ext)]
 			}

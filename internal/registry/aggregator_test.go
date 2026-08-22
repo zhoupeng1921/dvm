@@ -208,7 +208,6 @@ versions:
 	}
 }
 
-
 // PriorityBackend 覆盖：实时源（Oracle/Adoptium, Priority=10）与静态本地 provider
 // (Priority=0) 提供相同 (Tool,Version,Platform) 但 URL 不同时，保留高优先条目且不报冲突。
 type testStaticBackend struct {
@@ -261,22 +260,22 @@ func TestNewClientFromConfig_AllPaths(t *testing.T) {
 	localRel := "./local-providers"
 	_ = os.MkdirAll(filepath.Join(tmp, localRel), 0755)
 	cfg := &config.Config{
-		Paths:    config.PathsConfig{Runtimes: "runtimes", Shims: "shims", Cache: "cache"},
+		Paths: config.PathsConfig{Runtimes: "runtimes", Shims: "shims", Cache: "cache"},
 		Registry: config.RegistryConfig{
 			URL:            "https://ex/manifest.toml",
 			EntrypointYAML: "https://ex/entry.yaml",
 			ProviderPaths: []string{
-				localRel,                          // relative local
+				localRel, // relative local
 				"file://" + filepath.Join(tmp, "abs-providers"), // file:// prefix absolute
 				"https://ex/yaml-index.yaml",
 			},
 		},
 	}
 	fetcher := newMultiFetcher(map[string]string{
-		"https://ex/manifest.toml":      "[[runtimes]]\ntool=\"x\"\nversion=\"1\"\nurl=\"https://x/x.zip\"\narchive=\"zip\"\n",
-		"https://ex/entry.yaml":         "name: entrytool\nversions: {}\n",
-		"https://ex/yaml-index.yaml":    "tools:\n  far: \"https://ex/far.yaml\"\n",
-		"https://ex/far.yaml":           "name: far\nversions: {}\n",
+		"https://ex/manifest.toml":   "[[runtimes]]\ntool=\"x\"\nversion=\"1\"\nurl=\"https://x/x.zip\"\narchive=\"zip\"\n",
+		"https://ex/entry.yaml":      "name: entrytool\nversions: {}\n",
+		"https://ex/yaml-index.yaml": "tools:\n  far: \"https://ex/far.yaml\"\n",
+		"https://ex/far.yaml":        "name: far\nversions: {}\n",
 	})
 	cli := NewClientFromConfig(cfg, tmp, fetcher)
 	agg, ok := cli.(*AggregatorClient)
@@ -293,11 +292,14 @@ func TestNewClientFromConfig_AllPaths(t *testing.T) {
 	for _, b := range agg.backends {
 		names = append(names, b.Source())
 	}
-	checks := []struct{ idx int; prefix string }{
+	checks := []struct {
+		idx    int
+		prefix string
+	}{
 		{0, "TOML https://ex/manifest.toml"},
 		{1, "YAML https://ex/entry.yaml"},
-		{2, "DIR "},  // relative
-		{3, "DIR "},  // file:// abs
+		{2, "DIR "}, // relative
+		{3, "DIR "}, // file:// abs
 		{4, "YAML https://ex/yaml-index.yaml"},
 	}
 	for _, c := range checks {
@@ -454,6 +456,10 @@ func TestAggregatorClient_RuntimeAPIFallback(t *testing.T) {
 		}).WithMirrors(MergeRuntimePresetMirrors(nil))
 	agg := &AggregatorClient{backends: []Backend{rt}}
 	m, err := agg.Fetch(context.Background())
-	if err != nil { t.Fatalf("Fetch: %v", err) }
-	if len(m.Runtimes) == 0 { t.Fatal("应返回实时版本") }
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(m.Runtimes) == 0 {
+		t.Fatal("应返回实时版本")
+	}
 }

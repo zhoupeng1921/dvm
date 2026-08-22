@@ -13,15 +13,17 @@ import (
 
 // runtimeCmds 是 `dvm node|go|python|rust` 命令组：管理各工具实时源与下载镜像。
 // 与 jdk 命令组保持一致的工作流：
-//   1. dvm <tool> api <url>      设置官方元数据 API 基地址（写 registry.runtime_api[tool]）
-//   2. dvm <tool> download <sel> 选择下载源（official / 镜像名 / 完整 URL）
-//   3. dvm <tool> mirror list    列出内置预设 + 自定义镜像
+//  1. dvm <tool> api <url>      设置官方元数据 API 基地址（写 registry.runtime_api[tool]）
+//  2. dvm <tool> download <sel> 选择下载源（official / 镜像名 / 完整 URL）
+//  3. dvm <tool> mirror list    列出内置预设 + 自定义镜像
+//
 // 配置键：
-//   [registry]
-//   runtime_api      = { node="https://nodejs.org/dist", go="https://go.dev/dl", ... }
-//   runtime_download = { node="tuna", ... }
-//   [registry.runtime_mirrors]
-//   "tuna:node" = "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release"
+//
+//	[registry]
+//	runtime_api      = { node="https://nodejs.org/dist", go="https://go.dev/dl", ... }
+//	runtime_download = { node="tuna", ... }
+//	[registry.runtime_mirrors]
+//	"tuna:node" = "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release"
 func newRuntimeCmd(tool string) *cobra.Command {
 	label := strings.ToUpper(tool)
 	cmd := &cobra.Command{
@@ -229,7 +231,7 @@ func newRuntimeMirrorRemoveCmd(tool, label string) *cobra.Command {
 }
 
 func init() {
-	for _, tool := range []string{"node", "go", "python", "rust"} {
+	for _, tool := range []string{"node", "go", "python", "rust", "yarn", "pnpm"} {
 		rootCmd.AddCommand(newRuntimeCmd(tool))
 	}
 }

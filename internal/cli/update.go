@@ -206,11 +206,11 @@ func runUpdateCheck(cmd *cobra.Command, args []string) error {
 	}
 	// 输出表格：TOOL / INSTALLED / ACTIVE / LATEST / STATUS
 	const (
-		colTool       = "TOOL"
-		colInstalled  = "INSTALLED"
-		colActive     = "ACTIVE"
-		colLatest     = "LATEST"
-		colStatus     = "STATUS"
+		colTool      = "TOOL"
+		colInstalled = "INSTALLED"
+		colActive    = "ACTIVE"
+		colLatest    = "LATEST"
+		colStatus    = "STATUS"
 	)
 	// 计算列宽。
 	wTool, wInst, wAct, wLate := len(colTool), len(colInstalled), len(colActive), len(colLatest)

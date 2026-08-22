@@ -362,9 +362,9 @@ func TestPickBestMatch_PlatformPriorityWithinBestVersion(t *testing.T) {
 	//   3.9.6  "" (wildcard)
 	cands := []RuntimeVersion{
 		{Tool: "maven", Version: "3.9.16", Platform: "linux-x64", URL: "L"},
-		{Tool: "maven", Version: "3.9.6",  Platform: "windows-x64", URL: "W-3.9.6"},
+		{Tool: "maven", Version: "3.9.6", Platform: "windows-x64", URL: "W-3.9.6"},
 		{Tool: "maven", Version: "3.9.16", Platform: "windows-x64", URL: "W-3.9.16"},
-		{Tool: "maven", Version: "3.9.6",  Platform: "", URL: "WC-3.9.6"},
+		{Tool: "maven", Version: "3.9.6", Platform: "", URL: "WC-3.9.6"},
 	}
 	rv, viaPrefix, ok := pickBestMatch(cands, "3", "windows-x64")
 	if !ok {
@@ -381,7 +381,7 @@ func TestPickBestMatch_PlatformPriorityWithinBestVersion(t *testing.T) {
 	// （而不是报错"该版本不支持本平台"）。
 	cands2 := []RuntimeVersion{
 		{Tool: "maven", Version: "3.9.16", Platform: "linux-x64", URL: "L"},
-		{Tool: "maven", Version: "3.9.6",  Platform: "windows-x64", URL: "W-3.9.6"},
+		{Tool: "maven", Version: "3.9.6", Platform: "windows-x64", URL: "W-3.9.6"},
 	}
 	rv2, viaPrefix2, ok2 := pickBestMatch(cands2, "3", "windows-x64")
 	if !ok2 {

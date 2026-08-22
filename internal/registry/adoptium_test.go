@@ -10,7 +10,7 @@ import (
 
 // routeFetcher 按 URL 后缀返回固定 JSON，便于测试 Adoptium 后端。
 type routeFetcher struct {
-	available string // available_releases 响应体
+	available string            // available_releases 响应体
 	assets    map[string]string // assets API URL -> 响应体
 	err       error
 }
@@ -137,10 +137,10 @@ func TestAdoptiumBackend_NoAPIBase(t *testing.T) {
 
 func TestAdoptiumPlatform(t *testing.T) {
 	cases := []struct {
-		goos, goarch       string
-		wantOS, wantArc    string
-		wantKey            string
-		wantOK             bool
+		goos, goarch    string
+		wantOS, wantArc string
+		wantKey         string
+		wantOK          bool
 	}{
 		{"windows", "amd64", "windows", "x64", "windows-x64", true},
 		{"windows", "arm64", "windows", "aarch64", "windows-arm64", true},
@@ -174,10 +174,10 @@ func TestNormalizeAdoptiumVersion(t *testing.T) {
 
 func TestArchiveFromAdoptiumName(t *testing.T) {
 	cases := map[string]string{
-		"a.tar.gz":      "tar.gz",
-		"b.tar.xz":      "tar.xz",
-		"c.zip":         "zip",
-		"no-ext":        "",
+		"a.tar.gz": "tar.gz",
+		"b.tar.xz": "tar.xz",
+		"c.zip":    "zip",
+		"no-ext":   "",
 	}
 	for in, want := range cases {
 		if got := archiveFromAdoptiumName(in); got != want {
