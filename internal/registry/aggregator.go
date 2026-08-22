@@ -28,6 +28,13 @@ type Backend interface {
 	Source() string
 }
 
+// PriorityBackend 可选接口：实时源（Oracle/Adoptium）声明更高优先级（如 10），
+// 聚合器在 (Tool,Version,Platform) 三元组冲突时保留高优先级条目并跳过低优先级条目，
+// 而不报错。静态 YAML/TOML/本地 provider 未实现该接口，视为优先级 0。
+type PriorityBackend interface {
+	Priority() int
+}
+
 // -------------------- TOMLRemoteBackend --------------------
 
 // TOMLRemoteBackend 读取旧版单一 TOML manifest（Phase 2 原始形态）。
@@ -297,8 +304,9 @@ type tripleKey struct {
 // 且具体条目覆盖通配（通配保留，Resolve 在平台过滤时会自动优先具体条目）。
 func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 	type entry struct {
-		rv     RuntimeVersion
-		source string
+		rv       RuntimeVersion
+		source   string
+		priority int
 	}
 	byTriple := map[tripleKey][]entry{}
 	for _, be := range a.backends {
@@ -307,38 +315,66 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 			return nil, fmt.Errorf("backend %s 加载失败: %w", be.Source(), err)
 		}
 		src := be.Source()
+		prio := 0
+		if pb, ok := be.(PriorityBackend); ok {
+			prio = pb.Priority()
+		}
 		for i := range m.Runtimes {
 			rv := m.Runtimes[i]
 			if rv.ProviderFile == "" {
 				rv.ProviderFile = src
 			}
 			k := tripleKey{Tool: rv.Tool, Version: rv.Version, Platform: rv.Platform}
-			byTriple[k] = append(byTriple[k], entry{rv: rv, source: src})
+			byTriple[k] = append(byTriple[k], entry{rv: rv, source: src, priority: prio})
 		}
 	}
 
-	// 冲突检测：同三元组下 URL 不同（trim 后大小写不敏感比对；完全一致视为同源重复不报错）。
+	// 冲突处理：同三元组下 URL 一致（归一化后）视为同源重复，保留任一条；
+	// URL 不同时按来源优先级处理——实现 PriorityBackend 的实时源（Oracle 等，Priority=10）
+	// 覆盖静态 YAML/TOML/本地 provider（Priority=0），不报错；
+	// 仅当同一最高优先级组内仍存在多个不同 URL 时才报冲突（如两个本地 YAML 撞车）。
 	var conflicts []Conflict
 	for k, list := range byTriple {
 		if len(list) < 2 {
 			continue
 		}
-		first := normalizeURLForCompare(list[0].rv.URL)
-		for i := 1; i < len(list); i++ {
-			cur := normalizeURLForCompare(list[i].rv.URL)
-			if first != cur {
-				conflicts = append(conflicts, Conflict{
-					Tool:     k.Tool,
-					Version:  k.Version,
-					Platform: k.Platform,
-					SourceA:  list[0].source,
-					URLA:     list[0].rv.URL,
-					SourceB:  list[i].source,
-					URLB:     list[i].rv.URL,
-				})
-				break
+		maxPrio := 0
+		for _, e := range list {
+			if e.priority > maxPrio {
+				maxPrio = e.priority
 			}
 		}
+		hi := make([]entry, 0, len(list))
+		for _, e := range list {
+			if e.priority == maxPrio {
+				hi = append(hi, e)
+			}
+		}
+		// 高优先组内按 URL 去重（相同 URL 的镜像重复合并）。
+		seen := map[string]bool{}
+		best := make([]entry, 0, len(hi))
+		for _, e := range hi {
+			u := normalizeURLForCompare(e.rv.URL)
+			if seen[u] {
+				continue
+			}
+			seen[u] = true
+			best = append(best, e)
+		}
+		if len(best) > 1 {
+			// 同一优先级内多个不同 URL —— 真实冲突，报错。
+			conflicts = append(conflicts, Conflict{
+				Tool:     k.Tool,
+				Version:  k.Version,
+				Platform: k.Platform,
+				SourceA:  best[0].source,
+				URLA:     best[0].rv.URL,
+				SourceB:  best[1].source,
+				URLB:     best[1].rv.URL,
+			})
+			continue
+		}
+		byTriple[k] = best
 	}
 	if len(conflicts) > 0 {
 		return nil, &AggregateError{Conflicts: conflicts}
@@ -434,6 +470,27 @@ func NewClientFromConfig(cfg *config.Config, baseDir string, fetcher Fetcher) Cl
 		}
 		if strings.TrimSpace(cfg.Registry.EntrypointYAML) != "" {
 			backends = append(backends, NewYAMLRemoteEntrypointBackend(strings.TrimSpace(cfg.Registry.EntrypointYAML), fetcher))
+		}
+		if strings.TrimSpace(cfg.Registry.JDKAPI) != "" {
+			if strings.EqualFold(cfg.Registry.JDKDownload, "oracle") {
+				backends = append(backends, NewOracleBackend(""))
+			} else {
+				backends = append(backends, NewAdoptiumBackend(cfg.Registry.JDKAPI, cfg.Registry.JDKDownload, fetcher).WithMirrors(MergePresetMirrors(cfg.Registry.JDKMirrors)))
+			}
+		}
+		// 多工具实时源：node/go/python/rust（registry.runtime_api[tool] 配置官方 API 入口）。
+		// 下载源选择 runtime_download[tool] 支持 official / 镜像名 / 完整镜像基地址。
+		for _, tool := range []string{"node", "go", "python", "rust"} {
+			api := strings.TrimSpace(cfg.Registry.RuntimeAPI[tool])
+			// 用户选了下载源（runtime_download）但未配 API 时，用内置官方基地址兜底，
+			// 使“选源后即可查询实时版本”。
+			if api == "" && strings.TrimSpace(cfg.Registry.RuntimeDownload[tool]) != "" {
+				api = RuntimeOfficialAPIs[tool]
+			}
+			if api != "" {
+				runtimeMirrors := MergeRuntimePresetMirrors(cfg.Registry.RuntimeMirrors)
+				backends = append(backends, NewRuntimeBackend(tool, api, cfg.Registry.RuntimeDownload[tool], fetcher).WithMirrors(runtimeMirrors))
+			}
 		}
 		for _, raw := range cfg.Registry.ProviderPaths {
 			p := strings.TrimSpace(raw)

@@ -12,7 +12,7 @@ versions:
     platform:
       windows-x64:
         url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip
-        # Apache 官方同时提供 sha512 校验；生产环境建议填入。
+        sha512: ed41650d42485cfc243fad22158caf9cbb5dc408ce7a09ddb94dd42a019de929ca43065bfa450612cf12bf78b5cafa3884b96c090de326ff590448c933454af3
         archive: zip
         home: apache-maven-3.9.16
         bin:
@@ -20,18 +20,21 @@ versions:
           - bin/mvnDebug.cmd
       linux-x64:
         url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        sha512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
         archive: tar.gz
         home: apache-maven-3.9.16
         bin:
           - bin/mvn
       darwin-x64:
         url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        sha512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
         archive: tar.gz
         home: apache-maven-3.9.16
         bin:
           - bin/mvn
       darwin-arm64:
         url: https://dlcdn.apache.org/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz
+        sha512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
         archive: tar.gz
         home: apache-maven-3.9.16
         bin:

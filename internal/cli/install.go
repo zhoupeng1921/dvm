@@ -35,7 +35,15 @@ var installCmd = &cobra.Command{
 例如：
   dvm install jdk@21
 
-registry endpoint 必须先通过 "dvm registry set <url>" 配置（规则 8：下载地址不硬编码）。`,
+下载源支持三种（规则 8：URL 全部来自配置，不硬编码）：
+  - YAML/TOML provider：先 dvm provider add <dir|url> 或 dvm registry set <url>
+  - 实时 JDK 源（Adoptium API）：在 ~/.dvm/config.toml 配置
+
+    [registry]
+    jdk_api = "https://api.adoptium.net"
+    # 可选：jdk_download = "https://mirrors.tuna.tsinghua.edu.cn/Adoptium"
+
+  然后即可：dvm install jdk@21`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		spec := args[0]

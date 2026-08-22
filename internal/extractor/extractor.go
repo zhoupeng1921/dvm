@@ -17,14 +17,16 @@ type Extractor interface {
 }
 
 // NewByArchiveType 按 archive 类型返回对应 Extractor。
-// 支持 "zip" 与 "tar.gz"，其他返回错误。
+// 支持 "zip" / "tar.gz" / "tar.xz"，其他返回错误。
 func NewByArchiveType(archiveType string) (Extractor, error) {
 	switch archiveType {
 	case "zip":
 		return &zipExtractor{}, nil
 	case "tar.gz":
 		return &tarGzExtractor{}, nil
+	case "tar.xz":
+		return &tarXzExtractor{}, nil
 	default:
-		return nil, fmt.Errorf("不支持的 archive 类型: %s（仅支持 zip, tar.gz）", archiveType)
+		return nil, fmt.Errorf("不支持的 archive 类型: %s（仅支持 zip, tar.gz, tar.xz）", archiveType)
 	}
 }

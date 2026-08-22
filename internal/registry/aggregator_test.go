@@ -208,6 +208,52 @@ versions:
 	}
 }
 
+
+// PriorityBackend 覆盖：实时源（Oracle/Adoptium, Priority=10）与静态本地 provider
+// (Priority=0) 提供相同 (Tool,Version,Platform) 但 URL 不同时，保留高优先条目且不报冲突。
+type testStaticBackend struct {
+	m Manifest
+}
+
+func (b *testStaticBackend) Load(context.Context) (*Manifest, error) { return &b.m, nil }
+func (b *testStaticBackend) Source() string                          { return "TEST-STATIC" }
+
+type testLiveBackend struct {
+	m Manifest
+}
+
+func (b *testLiveBackend) Load(context.Context) (*Manifest, error) { return &b.m, nil }
+func (b *testLiveBackend) Source() string                          { return "TEST-LIVE" }
+func (b *testLiveBackend) Priority() int                           { return 10 }
+
+func TestAggregatorClient_HighPriorityOverridesStatic(t *testing.T) {
+	static := &Manifest{Runtimes: []RuntimeVersion{{
+		Tool: "jdk", Version: "21", Platform: "windows-x64", URL: "https://static/jdk21.zip",
+		Archive: "zip", ProviderFile: "static",
+	}}}
+	live := &Manifest{Runtimes: []RuntimeVersion{{
+		Tool: "jdk", Version: "21", Platform: "windows-x64", URL: "https://live/jdk21.zip",
+		Archive: "zip", ProviderFile: "live",
+	}}}
+	a := &AggregatorClient{backends: []Backend{
+		&testStaticBackend{m: *static},
+		&testLiveBackend{m: *live},
+	}}
+	m, err := a.Fetch(context.Background())
+	if err != nil {
+		t.Fatalf("高优先级覆盖不应报冲突: %v", err)
+	}
+	if len(m.Runtimes) != 1 {
+		t.Fatalf("应保留 1 条，got %d", len(m.Runtimes))
+	}
+	if m.Runtimes[0].URL != "https://live/jdk21.zip" {
+		t.Errorf("应保留高优先级 live URL，got %q", m.Runtimes[0].URL)
+	}
+	if m.Runtimes[0].ProviderFile != "live" {
+		t.Errorf("ProviderFile 应来自 live，got %q", m.Runtimes[0].ProviderFile)
+	}
+}
+
 // -------------------- TR-3.4 NewClientFromConfig 路径分派 --------------------
 
 func TestNewClientFromConfig_AllPaths(t *testing.T) {
@@ -394,4 +440,20 @@ func (h *httpLikeFetcher) Fetch(ctx context.Context, url string) (io.ReadCloser,
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return resp.Body, nil
+}
+
+func TestAggregatorClient_RuntimeAPIFallback(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Registry.RuntimeDownload = map[string]string{"node": "tuna"}
+	rt := NewRuntimeBackend("node", RuntimeOfficialAPIs["node"], "tuna",
+		&routeFetcher{
+			available: `[{"version":"v22.12.0"}]`,
+			assets: map[string]string{
+				"/index.json": `[{"version":"v22.12.0"},{"version":"v20.17.0"}]`,
+			},
+		}).WithMirrors(MergeRuntimePresetMirrors(nil))
+	agg := &AggregatorClient{backends: []Backend{rt}}
+	m, err := agg.Fetch(context.Background())
+	if err != nil { t.Fatalf("Fetch: %v", err) }
+	if len(m.Runtimes) == 0 { t.Fatal("应返回实时版本") }
 }

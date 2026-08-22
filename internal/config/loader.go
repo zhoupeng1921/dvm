@@ -46,6 +46,12 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			URL:            v.GetString("registry.url"),
 			ProviderPaths:  providerPaths,
 			EntrypointYAML: v.GetString("registry.entrypoint_yaml"),
+			JDKAPI:          v.GetString("registry.jdk_api"),
+			JDKDownload:     v.GetString("registry.jdk_download"),
+			JDKMirrors:      v.GetStringMapString("registry.jdk_mirrors"),
+			RuntimeAPI:      v.GetStringMapString("registry.runtime_api"),
+			RuntimeDownload: v.GetStringMapString("registry.runtime_download"),
+			RuntimeMirrors:  v.GetStringMapString("registry.runtime_mirrors"),
 		},
 	}, nil
 }
@@ -66,6 +72,12 @@ func (l *viperLoader) Save(configFile string, cfg *Config) error {
 	}
 	v.Set("registry.provider_paths", pp)
 	v.Set("registry.entrypoint_yaml", cfg.Registry.EntrypointYAML)
+	v.Set("registry.jdk_api", cfg.Registry.JDKAPI)
+	v.Set("registry.jdk_download", cfg.Registry.JDKDownload)
+	v.Set("registry.jdk_mirrors", cfg.Registry.JDKMirrors)
+	v.Set("registry.runtime_api", cfg.Registry.RuntimeAPI)
+	v.Set("registry.runtime_download", cfg.Registry.RuntimeDownload)
+	v.Set("registry.runtime_mirrors", cfg.Registry.RuntimeMirrors)
 
 	// viper 的 WriteConfigAs 要求父目录存在。
 	dir := filepath.Dir(configFile)

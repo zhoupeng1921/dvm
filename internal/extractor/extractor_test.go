@@ -3,10 +3,12 @@ package extractor
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"io"
 	"os"
 	"path/filepath"
+	"github.com/ulikunitz/xz"
 	"testing"
 )
 
@@ -70,6 +72,7 @@ func TestNewByArchiveType(t *testing.T) {
 	}{
 		{"zip", "zip", false},
 		{"tar.gz", "tar.gz", false},
+		{"tar.xz", "tar.xz", false},
 		{"unsupported", "rar", true},
 		{"empty", "", true},
 		{"bz2", "tar.bz2", true},
@@ -334,5 +337,57 @@ func TestSanitizeExtractPath_Valid(t *testing.T) {
 	want := filepath.Join(tmp, "sub", "file.txt")
 	if got != want {
 		t.Errorf("got = %q, want %q", got, want)
+	}
+}
+
+
+func TestTarXzExtractor_Extract(t *testing.T) {
+	tmp := t.TempDir()
+	xzPath := filepath.Join(tmp, "test.tar.xz")
+	destDir := filepath.Join(tmp, "out")
+	if err := os.MkdirAll(destDir, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	content := []byte("hello from tar.xz\n")
+	if err := tw.WriteHeader(&tar.Header{Name: "hello.txt", Mode: 0644, Size: int64(len(content))}); err != nil {
+		t.Fatalf("tar header: %v", err)
+	}
+	if _, err := tw.Write(content); err != nil {
+		t.Fatalf("tar write: %v", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	f, err := os.Create(xzPath)
+	if err != nil {
+		t.Fatalf("create xz: %v", err)
+	}
+	w, err := xz.NewWriter(f)
+	if err != nil {
+		t.Fatalf("xz writer: %v", err)
+	}
+	if _, err := w.Write(buf.Bytes()); err != nil {
+		t.Fatalf("xz write: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("xz close: %v", err)
+	}
+	f.Close()
+
+	e, err := NewByArchiveType("tar.xz")
+	if err != nil {
+		t.Fatalf("NewByArchiveType(tar.xz): %v", err)
+	}
+	if err := e.Extract(xzPath, destDir); err != nil {
+		t.Fatalf("tar.xz Extract: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(destDir, "hello.txt"))
+	if err != nil {
+		t.Fatalf("read extracted: %v", err)
+	}
+	if string(got) != "hello from tar.xz\n" {
+		t.Errorf("content mismatch: %q", string(got))
 	}
 }

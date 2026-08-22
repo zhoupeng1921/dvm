@@ -29,6 +29,13 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Registry.EntrypointYAML != "" {
 		t.Errorf("DefaultConfig().Registry.EntrypointYAML = %q, want 空串", cfg.Registry.EntrypointYAML)
 	}
+	// TR-1.1: 实时 JDK 源默认必须为空（规则 8）。
+	if cfg.Registry.JDKAPI != "" {
+		t.Errorf("DefaultConfig().Registry.JDKAPI = %q, want empty (规则 8)", cfg.Registry.JDKAPI)
+	}
+	if cfg.Registry.JDKDownload != "" {
+		t.Errorf("DefaultConfig().Registry.JDKDownload = %q, want empty (规则 8)", cfg.Registry.JDKDownload)
+	}
 }
 
 // TR-1.2: ProviderPaths + EntrypointYAML Save/Load 往返一致。
@@ -142,6 +149,34 @@ func TestViperLoader_SaveAndLoad(t *testing.T) {
 	// DefaultConfig 中 URL 为空，加载后应保持为空。
 	if loaded.Registry.URL != "" {
 		t.Errorf("Loaded.Registry.URL = %q, want empty", loaded.Registry.URL)
+	}
+}
+
+
+func TestViperLoader_JDKFieldsRoundtrip(t *testing.T) {
+	tmp := t.TempDir()
+	cfgFile := filepath.Join(tmp, "config.toml")
+
+	loader := NewLoader()
+	cfg := &Config{
+		Paths: PathsConfig{Runtimes: "runtimes", Shims: "shims", Cache: "cache"},
+		Registry: RegistryConfig{
+			JDKAPI:      "https://example.invalid/adoptium-api",
+			JDKDownload: "https://example.invalid/mirror",
+		},
+	}
+	if err := loader.Save(cfgFile, cfg); err != nil {
+		t.Fatalf("Save() 失败: %v", err)
+	}
+	loaded, err := loader.Load(cfgFile)
+	if err != nil {
+		t.Fatalf("Load() 失败: %v", err)
+	}
+	if loaded.Registry.JDKAPI != cfg.Registry.JDKAPI {
+		t.Errorf("Loaded.JDKAPI = %q, want %q", loaded.Registry.JDKAPI, cfg.Registry.JDKAPI)
+	}
+	if loaded.Registry.JDKDownload != cfg.Registry.JDKDownload {
+		t.Errorf("Loaded.JDKDownload = %q, want %q", loaded.Registry.JDKDownload, cfg.Registry.JDKDownload)
 	}
 }
 

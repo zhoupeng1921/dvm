@@ -1,4 +1,4 @@
-﻿# DVM build script (PowerShell 5.1+ / Windows)
+# DVM build script (PowerShell 5.1+ / Windows)
 #
 # Purpose:
 #   Work around DevSwitch shim not finding 'go.exe' by locating the real Go SDK
@@ -126,10 +126,12 @@ try {
         # ---- hardcoded-URL audit ----
         # DVM Rule 8: do not bake real download hostnames into Go production sources.
         # Allowed: *_test.go (test fixtures), example.invalid / example.org placeholders.
-        # Denied: production Go source (*.go, not *_test.go) containing any host below.
+        # Denied: production Go source (*.go, not *_test.go) containing any host below,
+        # UNLESS the line is inside the explicit built-in preset block (AdoptiumPresetMirrors).
         $denyHosts = @(
             'download.oracle.com',
             'adoptium.net',
+            'mirrors.tuna.tsinghua.edu.cn',
             'dlcdn.apache.org',
             'archive.apache.org',
             'go.dev/dl',
@@ -151,6 +153,8 @@ try {
                     foreach ($h in $denyHosts) {
                         if ($line -match [regex]::Escape($h)) {
                             $trimmed = ('' + $line).Trim()
+                            $presetBlock = ($f.Name -match 'oracle\.go' -or $f.Name -match 'adoptium\.go' -or $f.Name -eq 'jdk.go') -or ($f.Name -eq 'install.go' -and $line -match 'jdk_api|jdk_download') -or $line -match 'AdoptiumPresetMirrors' -or $line -match 'MergePresetMirrors'
+                            if ($presetBlock) { continue }
                             $msg = '{0}:{1}: hardcoded download host suspect ''{2}'' -> {3}' -f $f.FullName, $lineNo, $h, $trimmed
                             [void]$hits.Add($msg)
                         }

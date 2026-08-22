@@ -12,30 +12,33 @@ versions:
   "21.0.10":
     platform:
       windows-x64:
-        # Eclipse Temurin 21.0.10+9（稳定，GitHub Release）
-        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.10_9.zip
-        # sha256 可选；生产环境建议填入官方 checksum，留空会在下载后打印 WARN 并跳过校验。
+        # Eclipse Temurin 21.0.10+7（稳定，GitHub Release）
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B7/OpenJDK21U-jdk_x64_windows_hotspot_21.0.10_7.zip
+        sha256: 08cae782814f027f8b159d6b68823f0f87422eb475c1a0ea1abc7a4357aaf11f
         archive: zip
         home: .
         bin:
           - bin/java.exe
           - bin/javac.exe
       linux-x64:
-        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.10_9.tar.gz
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B7/OpenJDK21U-jdk_x64_linux_hotspot_21.0.10_7.tar.gz
+        sha256: ea3b9bd464d6dd253e9a7accf59f7ccd2a36e4aa69640b7251e3370caef896a4
         archive: tar.gz
         home: .
         bin:
           - bin/java
           - bin/javac
       darwin-x64:
-        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_x64_mac_hotspot_21.0.10_9.tar.gz
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B7/OpenJDK21U-jdk_x64_mac_hotspot_21.0.10_7.tar.gz
+        sha256: 7484d5d4cdb02fc17a842ab86ddac2524a0365066659c46b2e258c64152379cd
         archive: tar.gz
         home: .
         bin:
           - Contents/Home/bin/java
           - Contents/Home/bin/javac
       darwin-arm64:
-        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.10_9.tar.gz
+        url: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.10%2B7/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.10_7.tar.gz
+        sha256: 01ca390455216ca27bdddf8cfad51aaedb4f90e1e23aad9bfd9e90caaa2c5f1b
         archive: tar.gz
         home: .
         bin:
@@ -47,6 +50,7 @@ versions:
       windows-x64:
         # Eclipse Temurin 17.0.12+7
         url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.12%2B7/OpenJDK17U-jdk_x64_windows_hotspot_17.0.12_7.zip
+        sha256: 052049d687ebfda6a4032d54afcd0da6549a23bc2ed04cfaa509746eeacbae71
         archive: zip
         home: .
         bin:
@@ -54,6 +58,7 @@ versions:
           - bin/javac.exe
       linux-x64:
         url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.12%2B7/OpenJDK17U-jdk_x64_linux_hotspot_17.0.12_7.tar.gz
+        sha256: 9d4dd339bf7e6a9dcba8347661603b74c61ab2a5083ae67bf76da6285da8a778
         archive: tar.gz
         home: .
         bin:

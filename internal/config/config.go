@@ -33,6 +33,25 @@ type RegistryConfig struct {
 	URL             string
 	ProviderPaths   []string `toml:"provider_paths" json:"provider_paths"`
 	EntrypointYAML  string   `toml:"entrypoint_yaml" json:"entrypoint_yaml"`
+	// JDKAPI 是 Adoptium 实时 JDK 元数据 API 基地址（如 https://example.invalid/adoptium-api）。
+	// 留空表示未启用实时 JDK 源；地址由用户显式配置，符合规则 8。
+	JDKAPI string `toml:"jdk_api" json:"jdk_api"`
+	// JDKDownload 是 JDK 下载源选择："" / "official"（API 返回的官方地址）、
+	// 或任意镜像基地址（需遵循 Adoptium archive 目录布局，由用户完整填写）。
+	JDKDownload string `toml:"jdk_download" json:"jdk_download"`
+	// JDKMirrors 是 JDK 镜像表：名字 -> 镜像基地址（Adoptium archive 布局）。
+	// 内置预设有 aliyun / tuna / huaweicloud 等，可由用户覆盖；规则 8：地址全部来自配置。
+	JDKMirrors map[string]string `toml:"jdk_mirrors" json:"jdk_mirrors"`
+
+	// RuntimeAPI 是各工具实时源的官方元数据基地址：tool -> base（留空表示未启用）。
+	// 例如：node->https://nodejs.org/dist, go->https://go.dev/dl,
+	// python->https://www.python.org/ftp/python, rust->https://static.rust-lang.org/dist
+	RuntimeAPI map[string]string `toml:"runtime_api" json:"runtime_api"`
+	// RuntimeDownload 是各工具下载源选择：tool -> "official" / 镜像名 / 完整镜像基地址。
+	RuntimeDownload map[string]string `toml:"runtime_download" json:"runtime_download"`
+	// RuntimeMirrors 是各工具镜像表（扁平）："tool:mirror" -> 镜像基地址。
+	// 内置预设（如 tuna:go / tuna:node 等）自动合并，同名自定义覆盖。
+	RuntimeMirrors map[string]string `toml:"runtime_mirrors" json:"runtime_mirrors"`
 }
 
 // DefaultConfig 返回 DVM 默认配置。
@@ -49,6 +68,12 @@ func DefaultConfig() *Config {
 			URL:            "",
 			ProviderPaths:  []string{},
 			EntrypointYAML: "",
+			JDKAPI:          "",
+			JDKDownload:     "",
+			JDKMirrors:      map[string]string{},
+			RuntimeAPI:      map[string]string{},
+			RuntimeDownload: map[string]string{},
+			RuntimeMirrors:  map[string]string{},
 		},
 	}
 }
