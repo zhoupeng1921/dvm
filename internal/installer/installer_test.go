@@ -546,6 +546,9 @@ func (f *fakeShimManager) List() ([]string, error) {
 	return out, nil
 }
 
+func (f *fakeShimManager) PruneJunk() error {
+	return nil
+}
 func (f *fakeShimManager) Remove(tool string) error {
 	f.removed = append(f.removed, tool)
 	return nil

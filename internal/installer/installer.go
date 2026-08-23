@@ -1111,6 +1111,12 @@ func (i *defaultInstaller) registerExecutables(p system.DvmPaths, tool, version,
 		}
 	}
 
+	// 生成新 shim 前，先清理历史遗留的垃圾 shim（如 api-ms-*.dll.exe、m2.conf.exe）。
+	if i.shimManager != nil {
+		if perr := i.shimManager.PruneJunk(); perr != nil {
+			callProgress(progress, "警告: 清理历史垃圾 shim 失败: %v", perr)
+		}
+	}
 	// 为每个可执行文件生成 shim。
 	if i.shimManager != nil {
 		for _, execName := range execNames {

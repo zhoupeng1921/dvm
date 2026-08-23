@@ -234,6 +234,8 @@ func ensureShimsAfterUse(ctx context.Context, tool, version string) error {
 	stateStore := state.NewStore(p.StateFile)
 	binmapStore := binmap.NewStore(p.BinMapFile)
 	shimMgr := shim.NewManager(p.Shims, osExecutable)
+	shimMgr.PruneJunk() // 清理历史遗留的垃圾 shim（幂等，失败忽略）
+
 	loader := config.NewLoader()
 	cfg, loadErr := loader.Load(p.ConfigFile)
 	if cfg == nil {

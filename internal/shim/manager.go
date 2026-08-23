@@ -29,6 +29,9 @@ type Manager interface {
 	List() ([]string, error)
 	// Remove 删除指定可执行文件的 shim。不存在不视为错误。
 	Remove(execName string) error
+	// PruneJunk 删除历史遗留的非命令 shim（如 api-ms-*.dll.exe、m2.conf.exe 等）。
+	// 用于 install/use 前的历史垃圾清理，避免旧版本残留继续污染 PATH。
+	PruneJunk() error
 }
 
 // ExecPathFunc 返回作为 shim 复制源的可执行文件路径。
@@ -136,6 +139,45 @@ func (m *defaultManager) Remove(execName string) error {
 	return nil
 }
 
+// PruneJunk 扫描 shims 目录，删除历史遗留的非命令 shim。
+func (m *defaultManager) PruneJunk() error {
+	entries, err := os.ReadDir(m.shimsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("读取 shims 目录失败: %w", err)
+	}
+	junkExts := []string{
+		".dll", ".conf", ".xml", ".yml", ".yaml", ".json", ".properties", ".cfg",
+		".ini", ".txt", ".md", ".policy", ".security", ".java", ".class",
+		".jar", ".so", ".dylib", ".pdb", ".lib", ".a", ".o", ".obj",
+		".log", ".tmp", ".bak", ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar",
+		".ps1xml", ".csproj", ".sql", ".gradle", ".kts",
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		base := stripExeExt(name)
+		baseLower := strings.ToLower(base)
+		junk := false
+		for _, ext := range junkExts {
+			if strings.HasSuffix(baseLower, ext) {
+				junk = true
+				break
+			}
+		}
+		if !junk && strings.HasPrefix(baseLower, "api-ms-") {
+			junk = true
+		}
+		if junk {
+			_ = os.Remove(filepath.Join(m.shimsDir, name))
+		}
+	}
+	return nil
+}
 // shimPath 返回指定可执行文件名的 shim 文件绝对路径。
 // Windows 上加 .exe 扩展名（规则 5：跨平台路径处理）。
 func (m *defaultManager) shimPath(execName string) string {

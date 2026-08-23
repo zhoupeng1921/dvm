@@ -1,4 +1,4 @@
-﻿# DVM build script (PowerShell 5.1+ / Windows)
+# DVM build script (PowerShell 5.1+ / Windows)
 #
 # Purpose:
 #   Work around DevSwitch shim not finding 'go.exe' by locating the real Go SDK
@@ -76,14 +76,20 @@ function Resolve-GoRoot {
         if (Test-Path $goBin) { return $p }
     }
     # DVM 自管理的 Go 运行时（优先探测，用户在 DVM 里装的 go）
-    $dvmGo = Join-Path ([Environment]::GetFolderPath("UserProfile")) ".dvm\runtimes\go"
+    $userProfile = $env:USERPROFILE
+    if ([string]::IsNullOrWhiteSpace($userProfile)) {
+        $userProfile = [Environment]::GetFolderPath("UserProfile")
+    }
+    $dvmGo = Join-Path $userProfile ".dvm\runtimes\go"
     if (Test-Path $dvmGo) {
-        $goDirs = Get-ChildItem $dvmGo -Directory | Sort-Object { [version]($_.Name -replace '[^0-9.]', '') } -Descending -ErrorAction SilentlyContinue
+        $goDirs = Get-ChildItem $dvmGo -Directory -ErrorAction SilentlyContinue
         foreach ($g in $goDirs) {
             $goBin = Join-Path $g.FullName "bin\go.exe"
             if (Test-Path $goBin) { return $g.FullName }
         }
-    }    if ($env:GOROOT -and (Test-Path $env:GOROOT)) {
+    }
+
+    if ($env:GOROOT -and (Test-Path $env:GOROOT)) {
         return (Resolve-Path $env:GOROOT).Path
     }
     throw ("Cannot find Go SDK. Please pass -GoRoot explicitly, e.g. " +

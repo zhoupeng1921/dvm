@@ -234,3 +234,49 @@ func shimFileName(tool string) string {
 	}
 	return tool
 }
+
+func TestManager_PruneJunkRemovesJunk(t *testing.T) {
+	m, shimsDir, _ := newTestManager(t)
+	if err := m.Generate("java"); err != nil {
+		t.Fatalf("Generate(java) 失败: %v", err)
+	}
+	junkNames := []string{
+		shimFileName("api-ms-win-core-console-l1-1-0.dll"),
+		shimFileName("m2.conf"),
+		shimFileName("settings.xml"),
+	}
+	for _, j := range junkNames {
+		if err := os.WriteFile(filepath.Join(shimsDir, j), []byte("junk"), 0755); err != nil {
+			t.Fatalf("Create junk %s 失败: %v", j, err)
+		}
+	}
+	if err := m.PruneJunk(); err != nil {
+		t.Fatalf("PruneJunk 失败: %v", err)
+	}
+	got, err := m.List()
+	if err != nil {
+		t.Fatalf("List 失败: %v", err)
+	}
+	if len(got) != 1 || got[0] != "java" {
+		t.Errorf("PruneJunk 后 List = %v, want [java]", got)
+	}
+}
+
+func TestManager_PruneJunkKeepsCommands(t *testing.T) {
+	m, _, _ := newTestManager(t)
+	for _, tool := range []string{"java", "node", "mvn", "python"} {
+		if err := m.Generate(tool); err != nil {
+			t.Fatalf("Generate(%s) 失败: %v", tool, err)
+		}
+	}
+	if err := m.PruneJunk(); err != nil {
+		t.Fatalf("PruneJunk 失败: %v", err)
+	}
+	got, err := m.List()
+	if err != nil {
+		t.Fatalf("List 失败: %v", err)
+	}
+	if len(got) != 4 {
+		t.Errorf("PruneJunk 误删: got %v, want 4 项", got)
+	}
+}
