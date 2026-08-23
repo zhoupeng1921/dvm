@@ -68,3 +68,10 @@ tmp/
 # ===== DVM 运行时本地数据（仅本地，不提交）=====
 # 测试或本地运行时产生的 runtime 数据
 .dvm/
+
+# ===== 构建/打包/验证脚本产物 =====
+verify.log
+*.log
+*.zip
+_build_sandbox_*/
+
