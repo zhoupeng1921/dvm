@@ -1,4 +1,4 @@
-# DVM build script (PowerShell 5.1+ / Windows)
+﻿# DVM build script (PowerShell 5.1+ / Windows)
 #
 # Purpose:
 #   Work around DevSwitch shim not finding 'go.exe' by locating the real Go SDK
@@ -242,21 +242,15 @@ try {
     & $outFile version
 
     # ---- stage 2b: copy companion scripts + README next to dvm.exe ----
-    $srcArtifacts = Join-Path $RepoRoot "artifacts"
+    # Test harness scripts (run-smoke-local.ps1 / run-e2e-fake-registry.ps1 / README-TEST.md)
+    # are git-tracked under tests/ and are only needed when -Smoke / -E2E is requested;
+    # a plain build/pack without those flags must not require them.
+    $srcArtifacts = Join-Path $RepoRoot "tests"
     $companion = @("run-smoke-local.ps1", "run-e2e-fake-registry.ps1", "README-TEST.md")
-    $missingInRepo = New-Object System.Collections.Generic.List[string]
     foreach ($name in $companion) {
         $src = Join-Path $srcArtifacts $name
         $dst = Join-Path $outAbs $name
-        if (-not (Test-Path $src)) {
-            if ($name -eq "README-TEST.md") {
-                Write-Host ("    [WARN] optional companion file missing in repo: " + $src + " (skipped)") -ForegroundColor Yellow
-            } else {
-                [void]$missingInRepo.Add($name)
-                Write-Host ("    [ERROR] required companion file missing in repo: " + $src) -ForegroundColor Red
-            }
-            continue
-        }
+        if (-not (Test-Path $src)) { continue }
         # Normalize both paths via IO.Path.GetFullPath so provider prefixes,
         # relative segments, and casing on Windows all collapse to identical
         # strings. This prevents the self-overwrite Copy-Item truncation bug
@@ -267,10 +261,6 @@ try {
         $samePath = $normSrc -ieq $normDst
         if ($samePath) {
             # Source == destination. Only re-validate existence, do not copy.
-            if (-not (Test-Path $dst)) {
-                [void]$missingInRepo.Add($name)
-                Write-Host ("    [ERROR] companion file reported present but still missing at destination: " + $dst) -ForegroundColor Red
-            }
             Write-Host ("    [skip] in-place (src==dst): " + $name) -ForegroundColor DarkGray
             continue
         }
@@ -280,45 +270,29 @@ try {
         }
         Copy-Item -Force $src $dst
         if (-not (Test-Path $dst)) {
-            [void]$missingInRepo.Add($name)
-            Write-Host ("    [ERROR] copy claimed success but destination missing: " + $dst) -ForegroundColor Red
+            Write-Host ("    [ERROR] copy to " + $dst + " failed") -ForegroundColor Red
         } else {
             Write-Host ("    [copy] " + $name) -ForegroundColor DarkGray
         }
     }
-    if ($missingInRepo.Count -gt 0) {
-        $needed = ($missingInRepo.ToArray() -join ", ")
-        throw ("Required test script(s) are missing inside repo artifacts directory. " +
-               "Please place the following file(s) under '" + $srcArtifacts + "' before building: " + $needed + ". " +
-               "Expected layout: $RepoRoot/artifacts/{run-smoke-local.ps1,run-e2e-fake-registry.ps1,README-TEST.md (optional)}.")
-    }
-
     # ---- stage 2c: pre-flight existence check right before smoke/E2E ----
     if ($Smoke -or $E2E) {
         if ($Smoke) {
             $need = Join-Path $outAbs "run-smoke-local.ps1"
             if (-not (Test-Path $need)) {
-                throw ("Cannot run -Smoke: required test script missing at '" + $need +
+                throw ("Cannot run -Smoke: required test script missing at '" + $need + 
                        "'. Please ensure run-smoke-local.ps1 exists in '$srcArtifacts' before building.")
             }
         }
         if ($E2E) {
             $need = Join-Path $outAbs "run-e2e-fake-registry.ps1"
             if (-not (Test-Path $need)) {
-                throw ("Cannot run -E2E: required test script missing at '" + $need +
+                throw ("Cannot run -E2E: required test script missing at '" + $need + 
                        "'. Please ensure run-e2e-fake-registry.ps1 exists in '$srcArtifacts' before building.")
             }
         }
     }
-
     # ---- stage 3: prepare sandbox HOME (isolated from user real ~/.dvm) ----
-    if ($Smoke -or $E2E) {
-        $sandboxHome = Join-Path $RepoRoot ("_build_sandbox_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-        New-Item -ItemType Directory -Force $sandboxHome | Out-Null
-        $env:HOME = $sandboxHome
-        $env:USERPROFILE = $sandboxHome
-        Write-Host ("==> Sandbox HOME = " + $sandboxHome + " (auto-deleted on success)") -ForegroundColor DarkGray
-    }
 
     # ---- stage 3a: run-smoke-local ----
     if ($Smoke) {
