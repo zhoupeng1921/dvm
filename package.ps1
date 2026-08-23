@@ -1,4 +1,4 @@
-# DVM package script (Windows / PowerShell)
+﻿# DVM package script (Windows / PowerShell)
 # Builds dvm.exe (reusing build.ps1) and packs a portable zip:
 #   dvm.exe, install.bat, uninstall.bat, README.txt, version.txt
 #
@@ -54,8 +54,8 @@ try {
     New-Item -ItemType Directory -Force $stage | Out-Null
     Copy-Item -Force $srcExe (Join-Path $stage "dvm.exe")
 
-    # Companion scripts
-    $scripts = @("install.bat", "uninstall.bat")
+    # Companion scripts (install/uninstall + their PATH helpers)
+    $scripts = @("install.bat", "uninstall.bat", "install_path.ps1", "uninstall_path.ps1")
     foreach ($s in $scripts) {
         $src = Join-Path $RepoRoot "artifacts\$s"
         if (-not (Test-Path $src)) { throw "missing $src" }
@@ -69,17 +69,20 @@ DVM - Developer Version Manager
 Portable version: $Version
 
 QUICK START (Windows):
-  1) Double-click install.bat  (or run it from a terminal:  .\install.bat)
-  2) Open a NEW command prompt / PowerShell window.
-  3) Start using dvm right away:
+  1) Unzip this package to any folder (e.g. D:\dvm).
+  2) Double-click install.bat  (or run it from a terminal:  .\install.bat)
+  3) Open a NEW command prompt / PowerShell window (PATH was just changed).
+  4) Start using dvm right away:
        dvm search jdk
        dvm install jdk@21
        dvm use jdk@21
+     (java/node/go... versions you switch to become available in new windows)
 
 What install.bat does:
-  - Adds this directory to your user PATH (so `dvm` is found anywhere)
+  - Adds this folder to your user PATH (so `dvm` is found anywhere)
   - Adds %USERPROFILE%\.dvm\shims to your user PATH (shims for java/node/go...)
   - Runs `dvm init` to create %USERPROFILE%\.dvm
+  - Writes a log next to it: install.log
 
 UNINSTALL:
   Run uninstall.bat in this folder. It removes the PATH entries.
@@ -120,7 +123,7 @@ NOTES:
     Write-Host ("  zip     : " + $zipPath)
     Write-Host ("  version : " + $Version)
     Write-Host ("  size    : " + $sizeMB + " MB")
-    Write-Host "  contents: dvm.exe, install.bat, uninstall.bat, README.txt, version.txt"
+    Write-Host "  contents: dvm.exe, install.bat, uninstall.bat, install_path.ps1, uninstall_path.ps1, README.txt, version.txt"
     exit 0
 } catch {
     Write-Host ("PACKAGE FAILED: " + $_.Exception.Message) -ForegroundColor Red
@@ -129,4 +132,7 @@ NOTES:
 } finally {
     Pop-Location
 }
+
+
+
 

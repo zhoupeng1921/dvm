@@ -1,5 +1,5 @@
 @ECHO OFF
-SETLOCAL ENABLEDELAYEXPANSION
+SETLOCAL
 REM ============================================================
 REM  DVM one-click install (portable zip)
 REM  1) Register this directory into user PATH
@@ -32,48 +32,25 @@ IF NOT EXIST "%DVM_DIR%\dvm.exe" (
 ECHO   [OK] dvm.exe found.
 ECHO   [OK] dvm.exe found >> "%LOG%"
 
-ECHO [2/4] Updating user PATH ...
-SET "USER_PATH="
-FOR /F "skip=2 tokens=1,2,*" %%A IN ('REG QUERY "HKCU\Environment" /v PATH 2^>nul') DO SET "USER_PATH=%%C"
-IF "!USER_PATH!"=="" SET "USER_PATH="
+ECHO [2/4] Updating user PATH (PowerShell) ...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_path.ps1"
+IF ERRORLEVEL 1 GOTO :PATH_FAIL
+ECHO   [OK] user PATH updated.
+ECHO   [OK] user PATH updated >> "%LOG%"
+GOTO :PATH_OK
 
-SET "SHIMS=%USERPROFILE%\.dvm\shims"
-SET "NEW_PATH=!USER_PATH!"
-ECHO !USER_PATH! | findstr /I /C:"!DVM_DIR!" >nul
-IF ERRORLEVEL 1 (
-    SET "NEW_PATH=!DVM_DIR!;!NEW_PATH!"
-    ECHO   [PATH] add install dir: !DVM_DIR!
-    ECHO   [PATH] add install dir: !DVM_DIR! >> "%LOG%"
-) ELSE (
-    ECHO   [PATH] install dir already present, skipped.
-    ECHO   [PATH] install dir already present, skipped >> "%LOG%"
-)
-ECHO !USER_PATH! | findstr /I /C:"!SHIMS!" >nul
-IF ERRORLEVEL 1 (
-    SET "NEW_PATH=!SHIMS!;!NEW_PATH!"
-    ECHO   [PATH] add shims dir: !SHIMS!
-    ECHO   [PATH] add shims dir: !SHIMS! >> "%LOG%"
-) ELSE (
-    ECHO   [PATH] shims dir already present, skipped.
-    ECHO   [PATH] shims dir already present, skipped >> "%LOG%"
-)
-IF "!NEW_PATH!"=="!USER_PATH!" (
-    ECHO   [PATH] nothing to change.
-    ECHO   [PATH] nothing to change >> "%LOG%"
-) ELSE (
-    SETX PATH "!NEW_PATH!" >nul
-    IF ERRORLEVEL 1 (
-        ECHO   [ERROR] SETX PATH failed.
-        ECHO   [ERROR] SETX PATH failed >> "%LOG%"
-        ECHO.
-        ECHO   Press any key to exit ...
-        PAUSE >nul
-        EXIT /B 1
-    )
-    ECHO   [OK] user PATH updated.
-    ECHO   [OK] user PATH updated >> "%LOG%"
-)
+:PATH_FAIL
+ECHO   [ERROR] user PATH update failed (see install.log).
+ECHO   [ERROR] user PATH update failed >> "%LOG%"
+ECHO.
+ECHO   Please run this file from an elevated PowerShell or set PATH manually:
+ECHO     [Environment]::SetEnvironmentVariable("PATH", "%DVM_DIR%;%USERPROFILE%\.dvm\shims;" + [Environment]::GetEnvironmentVariable("PATH","User"), "User")
+ECHO.
+ECHO   Press any key to exit ...
+PAUSE >nul
+EXIT /B 1
 
+:PATH_OK
 ECHO [3/4] Initializing DVM ...
 "%DVM_DIR%\dvm.exe" init >> "%LOG%" 2>&1
 IF ERRORLEVEL 1 (
@@ -87,31 +64,28 @@ IF ERRORLEVEL 1 (
 ECHO   [OK] dvm init done.
 ECHO   [OK] dvm init done >> "%LOG%"
 
-REM ---- write summary into log ----
 >> "%LOG%" ECHO.
 >> "%LOG%" ECHO ============================================================
 >> "%LOG%" ECHO   DVM installed successfully!
 >> "%LOG%" ECHO   Install dir : %DVM_DIR%
->> "%LOG%" ECHO   Shims dir   : %SHIMS%
+>> "%LOG%" ECHO   Shims dir   : %USERPROFILE%\.dvm\shims
 >> "%LOG%" ECHO   Log file    : %LOG%
 >> "%LOG%" ECHO ============================================================
 
-ECHO [4/4] Done.
 ECHO.
 ECHO ============================================================
 ECHO   DVM installed successfully!
 ECHO.
 ECHO   Install dir : %DVM_DIR%
-ECHO   Shims dir   : %SHIMS%
-ECHO   Log file    : %LOG%
+ECHO   Shims dir   : %USERPROFILE%\.dvm\shims
 ECHO.
-ECHO   Next steps:
-ECHO     1) Open a NEW command prompt / PowerShell window.
-ECHO     2) Start using it right away:
-ECHO          dvm search jdk
-ECHO          dvm install jdk@21
-ECHO          dvm use jdk@21
-ECHO     3) Uninstall: run uninstall.bat in this directory
+ECHO   IMPORTANT: Open a NEW command prompt / PowerShell window.
+ECHO   Then start using it right away:
+ECHO       dvm search jdk
+ECHO       dvm install jdk@21
+ECHO       dvm use jdk@21
+ECHO.
+ECHO   Uninstall: run uninstall.bat in this directory
 ECHO ============================================================
 ECHO.
 ECHO   Press any key to close this window ...
