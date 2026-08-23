@@ -39,7 +39,7 @@ func TestPathInitializer_Init(t *testing.T) {
 	p, _ := paths.Paths()
 
 	// 校验四个目录均存在。
-	for _, dir := range []string{p.Root, p.Runtimes, p.Shims, p.Cache} {
+	for _, dir := range []string{p.Root, p.Runtimes, p.Shims, p.Cache, p.Registry} {
 		info, err := os.Stat(dir)
 		if err != nil {
 			t.Errorf("目录未创建: %s: %v", dir, err)

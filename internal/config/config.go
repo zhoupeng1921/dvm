@@ -66,12 +66,21 @@ func DefaultConfig() *Config {
 		},
 		Registry: RegistryConfig{
 			URL:            "",
-			ProviderPaths:  []string{},
+			// 默认 provider：~/.dvm/registry（init 时创建，数据可为空占位）。
+			ProviderPaths:  []string{"registry"},
 			EntrypointYAML: "",
-			JDKAPI:          "",
+			// 默认实时源（开箱即用，可被用户覆盖；写入 config.toml 后为外部可配置数据源）。
+			JDKAPI:          "https://api.adoptium.net",
 			JDKDownload:     "",
 			JDKMirrors:      map[string]string{},
-			RuntimeAPI:      map[string]string{},
+			RuntimeAPI: map[string]string{
+				"node":   "https://nodejs.org/dist",
+				"go":     "https://go.dev/dl",
+				"python": "https://www.python.org/ftp/python",
+				"rust":   "https://static.rust-lang.org/dist",
+				"yarn":   "https://registry.npmjs.org",
+				"pnpm":   "https://registry.npmjs.org",
+			},
 			RuntimeDownload: map[string]string{},
 			RuntimeMirrors:  map[string]string{},
 		},

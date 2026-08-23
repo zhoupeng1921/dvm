@@ -99,7 +99,7 @@ func TestExecuteSearch_Listing(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk"}, strings.NewReader(""), false)
+		[]string{"jdk"}, strings.NewReader(""), false, 0)
 	if err != nil {
 		t.Fatalf("executeSearch err=%v", err)
 	}
@@ -126,7 +126,7 @@ func TestExecuteSearch_FilterPrefix(t *testing.T) {
 	env := newSearchTestEnv(t)
 	var buf bytes.Buffer
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk", "21"}, strings.NewReader(""), false)
+		[]string{"jdk", "21"}, strings.NewReader(""), false, 0)
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
@@ -139,11 +139,44 @@ func TestExecuteSearch_FilterPrefix(t *testing.T) {
 	}
 }
 
+func TestExecuteSearch_Limit(t *testing.T) {
+	env := newSearchTestEnv(t)
+	var buf bytes.Buffer
+	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
+		[]string{"jdk"}, strings.NewReader(""), false, 2)
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Available versions for jdk (2):") || !strings.Contains(out, "23.0.1") || !strings.Contains(out, "21.0.8") {
+		t.Errorf("limit ????:\n%s", out)
+	}
+	if strings.Contains(out, "17.0.12") {
+		t.Errorf("limit ??? 17.0.12:\n%s", out)
+	}
+}
+func TestExecuteSearch_FilterMinVersion(t *testing.T) {
+	env := newSearchTestEnv(t)
+	var buf bytes.Buffer
+	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
+		[]string{"jdk", ">=21"}, strings.NewReader(""), false, 0)
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Available versions for jdk (2):") || !strings.Contains(out, "23.0.1") || !strings.Contains(out, "21.0.8") {
+		t.Errorf(">= ??????:\n%s", out)
+	}
+	if strings.Contains(out, "17.0.12") {
+		t.Errorf(">= ????? 17.0.12:\n%s", out)
+	}
+}
+
 func TestExecuteSearch_NoMatch(t *testing.T) {
 	env := newSearchTestEnv(t)
 	var buf bytes.Buffer
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk", "9"}, strings.NewReader(""), false)
+		[]string{"jdk", "9"}, strings.NewReader(""), false, 0)
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
@@ -166,7 +199,7 @@ func TestExecuteSearch_InstallSingle(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk", "21.0.8"}, strings.NewReader(""), true)
+		[]string{"jdk", "21.0.8"}, strings.NewReader(""), true, 0)
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
@@ -192,7 +225,7 @@ func TestExecuteSearch_InstallInteractive(t *testing.T) {
 	var buf bytes.Buffer
 	// 前缀 "2" 匹配 23.0.1 与 21.0.8（降序 23.0.1, 21.0.8）；输入 2 → 21.0.8。
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk", "2"}, strings.NewReader("2\n"), true)
+		[]string{"jdk", "2"}, strings.NewReader("2\n"), true, 0)
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
@@ -217,7 +250,7 @@ func TestExecuteSearch_InstallCancel(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := executeSearch(&buf, context.Background(), env.resolver, env.paths, env.regClient,
-		[]string{"jdk"}, strings.NewReader("\n"), true)
+		[]string{"jdk"}, strings.NewReader("\n"), true, 0)
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}

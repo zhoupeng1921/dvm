@@ -1,6 +1,7 @@
-﻿# DVM package script (Windows / PowerShell)
+# DVM package script (Windows / PowerShell)
 # Builds dvm.exe (reusing build.ps1) and packs a portable zip:
-#   dvm.exe, install.bat, uninstall.bat, README.txt, version.txt
+#   dvm.exe, install.bat, uninstall.bat, install_path.ps1, uninstall_path.ps1,
+#   README.txt, version.txt, COMMANDS.md, registry/*.yaml
 #
 # Usage:
 #   .\package.ps1                     # build (default) + pack into dist/
@@ -56,10 +57,23 @@ try {
 
     # Companion scripts (install/uninstall + their PATH helpers)
     $scripts = @("install.bat", "uninstall.bat", "install_path.ps1", "uninstall_path.ps1")
+    # 命令参考文档（打包时携带，用户无需源码即可查阅）
+    $docSrc = Join-Path $RepoRoot "artifacts\COMMANDS.md"
+    if (Test-Path $docSrc) { Copy-Item -Force $docSrc (Join-Path $stage "COMMANDS.md") }
     foreach ($s in $scripts) {
         $src = Join-Path $RepoRoot "artifacts\$s"
         if (-not (Test-Path $src)) { throw "missing $src" }
         Copy-Item -Force $src (Join-Path $stage $s)
+    }
+
+    # Built-in YAML providers (????????????????? ~/.dvm/registry)
+    $regSrc = Join-Path $RepoRoot "registry"
+    if (Test-Path $regSrc) {
+        $regDst = Join-Path $stage "registry"
+        New-Item -ItemType Directory -Force $regDst | Out-Null
+        foreach ($y in Get-ChildItem $regSrc -File -Filter *.yaml) {
+            Copy-Item -Force $y.FullName (Join-Path $regDst $y.Name)
+        }
     }
 
     # README.txt (portable usage)
@@ -109,9 +123,10 @@ NOTES:
     Add-Type -AssemblyName System.IO.Compression | Out-Null
     $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($f in Get-ChildItem $stage -File) {
-            $entryName = $f.Name
-            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        $stageRoot = (Resolve-Path $stage).ProviderPath
+        foreach ($f in Get-ChildItem $stage -Recurse -File) {
+            $rel = $f.FullName.Substring($stageRoot.Length).TrimStart('\','/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
     } finally {
         $zip.Dispose()
@@ -123,7 +138,7 @@ NOTES:
     Write-Host ("  zip     : " + $zipPath)
     Write-Host ("  version : " + $Version)
     Write-Host ("  size    : " + $sizeMB + " MB")
-    Write-Host "  contents: dvm.exe, install.bat, uninstall.bat, install_path.ps1, uninstall_path.ps1, README.txt, version.txt"
+    Write-Host "  contents: dvm.exe, install.bat, uninstall.bat, install_path.ps1, uninstall_path.ps1, README.txt, version.txt, COMMANDS.md, registry/*.yaml"
     exit 0
 } catch {
     Write-Host ("PACKAGE FAILED: " + $_.Exception.Message) -ForegroundColor Red

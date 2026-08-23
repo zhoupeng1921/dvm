@@ -51,7 +51,22 @@ PAUSE >nul
 EXIT /B 1
 
 :PATH_OK
-ECHO [3/4] Initializing DVM ...
+ECHO [3/4] Copying built-in registry YAML into ~/.dvm/registry ...
+IF NOT EXIST "%USERPROFILE%\.dvm\registry" (
+    "%DVM_DIR%\dvm.exe" init >> "%LOG%" 2>&1
+)
+IF EXIST "%DVM_DIR%\registry\*.yaml" (
+    COPY /Y "%DVM_DIR%\registry\*.yaml" "%USERPROFILE%\.dvm\registry\" >> "%LOG%" 2>&1
+    IF ERRORLEVEL 1 (
+        ECHO   [ERROR] failed to copy registry YAML files, see install.log.
+        ECHO   [ERROR] failed to copy registry YAML files >> "%LOG%"
+        PAUSE >nul
+        EXIT /B 1
+    )
+)
+ECHO   [OK] registry YAML files copied.
+
+ECHO [4/4] Initializing DVM ...
 "%DVM_DIR%\dvm.exe" init >> "%LOG%" 2>&1
 IF ERRORLEVEL 1 (
     ECHO   [ERROR] dvm init failed, see install.log.

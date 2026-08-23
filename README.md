@@ -46,19 +46,84 @@ dvm
 go build -o dvm ./cmd/dvm
 ```
 
-### 使用
+### 使用（完整命令参考）
+
+所有命令的详细参数均可通过 `dvm <command> --help` 查询，也可以直接运行 `dvm` 查看命令列表。
+
+#### 基础命令
 
 ```bash
-dvm help          # 显示帮助信息
-dvm version       # 显示版本信息
-dvm doctor        # 检查环境健康状态
-dvm init          # 初始化 ~/.dvm 工作目录
-dvm list          # 列出已安装的运行时
-
-dvm search jdk    # 查询可用版本
-dvm install jdk@21
-dvm use jdk@21    # 激活（新开终端生效）
+dvm help                 # 显示帮助信息（或直接运行 dvm）
+dvm version              # 显示 DVM 版本信息
+dvm doctor               # 检查环境健康状态（有问题先执行 dvm init）
+dvm init                 # 初始化 ~/.dvm 工作目录（幂等，可重复执行）
+dvm list                 # 列出已安装的运行时
+dvm current [tool]       # 显示激活版本，如 dvm current jdk（适合脚本解析）
+dvm env --shell bash     # 输出将 shims 加入 PATH 的片段（bash/zsh/powershell）
 ```
+
+#### 安装 / 升级 / 卸载
+
+```bash
+dvm search [tool] [query]   # 查询可用版本，如 dvm search jdk 21
+dvm search -i               # 交互选择并安装（唯一匹配时直接安装）
+dvm install tool@version    # 安装指定版本，如 dvm install jdk@21
+dvm update [tool[@ver]]     # 升级到最新（原激活旧版本自动切换）
+dvm update --check [tool]   # 仅检查可升级项，不执行安装
+dvm update --force tool@ver # 强制重新安装（先卸载再安装，用于修复）
+dvm use tool@version        # 激活指定版本（也可写 dvm use tool version）
+dvm use jdk 21              # 短前缀自动解析为唯一匹配
+dvm uninstall tool@version  # 卸载指定版本（激活版本自动取消激活）
+dvm prune [--all|-a]        # 清理旧版本：默认 keep=2、dry-run
+dvm prune -a --force        # 真正执行（--keep N 调整保留数量）
+dvm prune jdk@11 -f         # 精确删除指定版本（非激活版本）
+```
+
+#### 环境 / shim 管理
+
+```bash
+dvm shim list              # 列出已生成 shim 的 tool
+dvm shim remove <tool>     # 删除指定 tool 的 shim
+dvm clean cache            # 预览清理 cache（dry-run，需 --force 才真正删除）
+dvm clean shims -f         # 真正清空 shims
+dvm clean binmap -f        # 重置 binmap.json
+dvm clean all -f           # 清理 cache + shims + binmap
+```
+
+#### 下载源配置（jdk / node / go / python / rust / pnpm / yarn 同构）
+
+```bash
+dvm <tool> api <url>              # 设置官方元数据 API 基地址
+dvm <tool> download <sel>         # 设置下载源：official / 镜像名 / 完整 URL
+dvm <tool> mirror list            # 列出内置预设 + 自定义镜像
+dvm <tool> mirror add <n> <url>   # 添加/覆盖自定义镜像
+dvm <tool> mirror remove <name>   # 移除自定义镜像
+```
+
+示例（JDK / pnpm）：
+
+```bash
+dvm jdk api https://api.adoptium.net            # 设置 Adoptium API
+dvm jdk download mirrors.tuna.tsinghua.edu.cn   # 选择下载镜像
+dvm pnpm download npmmirror                     # pnpm 用 npmmirror 镜像
+dvm search pnpm                                 # 查询 pnpm 实时版本
+dvm install pnpm@10                             # 安装并激活
+```
+
+#### provider / registry 配置
+
+```bash
+dvm provider list               # 列出当前 provider（-f 额外拉取并聚合展示）
+dvm provider add <path|url>     # 追加 provider（本地目录或远程 URL）
+dvm provider remove <path|url>  # 删除精确匹配的 provider
+dvm registry set <url>          # 设置 TOML manifest endpoint（legacy）
+dvm registry get                # 显示当前 legacy endpoint URL
+dvm registry list               # 聚合列出所有可安装 tool@version
+```
+
+> 数据源说明：`dvm init` 会默认创建 `~/.dvm/registry` 目录并把 `provider_paths` 默认设为 `["registry"]`。
+> 便携包（package.bat 产物）自带 `registry/*.yaml`，`install.bat` 安装时自动复制到 `~/.dvm/registry`，
+> 因此**不需要源码**即可直接 `dvm search jdk` / `dvm install jdk@21`。
 
 ### Node.js 工具链（node / npm / pnpm / yarn）
 

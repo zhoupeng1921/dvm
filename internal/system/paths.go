@@ -11,6 +11,7 @@ type DvmPaths struct {
 	Runtimes   string // ~/.dvm/runtimes
 	Shims      string // ~/.dvm/shims
 	Cache      string // ~/.dvm/cache
+	Registry   string // ~/.dvm/registry（默认 YAML provider 目录）
 	ConfigFile string // ~/.dvm/config.toml
 	StateFile  string // ~/.dvm/state.json
 	BinMapFile string // ~/.dvm/binmap.json (可执行文件→tool 映射)
@@ -54,6 +55,7 @@ func (r *homePathsResolver) Paths() (DvmPaths, error) {
 		Runtimes:   filepath.Join(root, "runtimes"),
 		Shims:      filepath.Join(root, "shims"),
 		Cache:      filepath.Join(root, "cache"),
+		Registry:   filepath.Join(root, "registry"),
 		ConfigFile: filepath.Join(root, "config.toml"),
 		StateFile:  filepath.Join(root, "state.json"),
 		BinMapFile: filepath.Join(root, "binmap.json"),

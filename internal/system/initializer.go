@@ -26,7 +26,7 @@ func NewInitializer(paths PathsResolver, loader config.Loader) Initializer {
 	return &pathInitializer{paths: paths, loader: loader}
 }
 
-// Init 创建 root/runtimes/shims/cache 四级目录及 config.toml。
+// Init 创建 root/runtimes/shims/cache/registry 目录及 config.toml。
 // 操作幂等：重复执行不会报错、不会破坏已有内容。
 // 不修改系统安装目录，仅在用户主目录下操作（符合规则 1）。
 func (i *pathInitializer) Init() error {
@@ -35,8 +35,8 @@ func (i *pathInitializer) Init() error {
 		return fmt.Errorf("解析 DVM 路径失败: %w", err)
 	}
 
-	// 创建根目录及三个子目录。os.MkdirAll 幂等。
-	for _, dir := range []string{p.Root, p.Runtimes, p.Shims, p.Cache} {
+	// 创建根目录及子目录。os.MkdirAll 幂等。
+	for _, dir := range []string{p.Root, p.Runtimes, p.Shims, p.Cache, p.Registry} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("创建目录 %s 失败: %w", dir, err)
 		}

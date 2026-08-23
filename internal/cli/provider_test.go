@@ -53,6 +53,9 @@ func TestProviderAddRemoveConfigRoundTrip(t *testing.T) {
 
 	loader := config.NewLoader()
 	cfg := config.DefaultConfig()
+	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
+	cfg.Registry.JDKAPI = ""
+	cfg.Registry.RuntimeAPI = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{"./registry"}
 	if err := loader.Save(p.ConfigFile, cfg); err != nil {
 		t.Fatalf("初始保存失败: %v", err)
@@ -143,6 +146,9 @@ func TestProviderAggregator_LocalProviderDir(t *testing.T) {
 	}
 
 	cfg := config.DefaultConfig()
+	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
+	cfg.Registry.JDKAPI = ""
+	cfg.Registry.RuntimeAPI = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp) // baseDir = tmp/.dvm（providersDir 是绝对路径，不依赖它）
 
@@ -181,6 +187,9 @@ func TestRegistryList_WithLocalProvider(t *testing.T) {
 		t.Fatalf("write YAML 失败: %v", err)
 	}
 	cfg := config.DefaultConfig()
+	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
+	cfg.Registry.JDKAPI = ""
+	cfg.Registry.RuntimeAPI = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp)
 	client := buildRegistryClient(cfg, p, nil)
@@ -223,6 +232,9 @@ func TestInstallCmd_RegistryAccessWithoutLegacyURL(t *testing.T) {
 		t.Fatalf("write YAML 失败: %v", err)
 	}
 	cfg := config.DefaultConfig()
+	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
+	cfg.Registry.JDKAPI = ""
+	cfg.Registry.RuntimeAPI = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp)
 	client := buildRegistryClient(cfg, p, nil)

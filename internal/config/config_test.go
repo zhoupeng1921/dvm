@@ -22,19 +22,22 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Registry.URL != "" {
 		t.Errorf("DefaultConfig().Registry.URL = %q, want empty (规则 8)", cfg.Registry.URL)
 	}
-	// TR-1.1: 新增字段默认值必须为空。
-	if cfg.Registry.ProviderPaths == nil || len(cfg.Registry.ProviderPaths) != 0 {
-		t.Errorf("DefaultConfig().Registry.ProviderPaths = %#v, want 空切片", cfg.Registry.ProviderPaths)
+	// ?? provider?~/.dvm/registry?init ?????????????
+	if len(cfg.Registry.ProviderPaths) != 1 || cfg.Registry.ProviderPaths[0] != "registry" {
+		t.Errorf("DefaultConfig().Registry.ProviderPaths = %#v, want [registry]", cfg.Registry.ProviderPaths)
 	}
 	if cfg.Registry.EntrypointYAML != "" {
 		t.Errorf("DefaultConfig().Registry.EntrypointYAML = %q, want 空串", cfg.Registry.EntrypointYAML)
 	}
-	// TR-1.1: 实时 JDK 源默认必须为空（规则 8）。
-	if cfg.Registry.JDKAPI != "" {
-		t.Errorf("DefaultConfig().Registry.JDKAPI = %q, want empty (规则 8)", cfg.Registry.JDKAPI)
+	// 默认实时 JDK 源：官方 Adoptium API（开箱即用，可覆盖）。
+	if cfg.Registry.JDKAPI != "https://api.adoptium.net" {
+		t.Errorf("DefaultConfig().Registry.JDKAPI = %q, want official Adoptium API", cfg.Registry.JDKAPI)
 	}
 	if cfg.Registry.JDKDownload != "" {
-		t.Errorf("DefaultConfig().Registry.JDKDownload = %q, want empty (规则 8)", cfg.Registry.JDKDownload)
+		t.Errorf("DefaultConfig().Registry.JDKDownload = %q, want empty (官方 API 返回地址)", cfg.Registry.JDKDownload)
+	}
+	if cfg.Registry.RuntimeAPI["node"] != "https://nodejs.org/dist" {
+		t.Errorf("DefaultConfig().Registry.RuntimeAPI[node] = %q, want official", cfg.Registry.RuntimeAPI["node"])
 	}
 }
 

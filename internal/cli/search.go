@@ -37,7 +37,7 @@ var searchInstaller = installSearchVersion
 // 功能：
 //  1. 查询配置的 registry provider（YAML provider / 远端 entrypoint / jdk_api 实时 JDK 源，版本来源为
 //     官方渠道）中 <tool> 的可用版本，并标注本机已安装/激活状态；
-//  2. 支持版本前缀过滤：dvm search jdk 21 只显示 21.x；
+//  2. 支持版本过滤：dvm search jdk 21（前缀），dvm search node >=20（下限，只显示 >=20 的版本）；
 //  3. -i/--install 交互选择要安装的版本（过滤后唯一匹配时直接安装）。
 //
 // 规则 8：不访问任何硬编码 URL，版本与下载地址完全来自用户配置的 provider。
@@ -51,6 +51,8 @@ var searchCmd = &cobra.Command{
   dvm search                 列出所有可用工具及版本概览
   dvm search jdk             列出 jdk 全部可用版本
   dvm search jdk 21          只看 21.x（版本前缀过滤）
+  dvm search node >=20       只看 >=20 的版本（版本下限过滤）
+  dvm search node -n 30      最多显示 30 条（-n/--limit）
   dvm search node 20 -i      过滤到 20.x 后交互选择安装；只剩一个匹配时直接安装
 
 版本数据来自 config.toml 的 registry.provider_paths 配置的 provider
@@ -66,6 +68,7 @@ var searchCmd = &cobra.Command{
 
 func init() {
 	searchCmd.Flags().BoolP("install", "i", false, "在结果中交互选择并安装版本（唯一匹配时直接安装）")
+	searchCmd.Flags().IntP("limit", "n", 0, "最多显示 N 个版本（0=全部）")
 	rootCmd.AddCommand(searchCmd)
 }
 
@@ -87,7 +90,8 @@ func runSearch(cmd *cobra.Command, args []string, stdin io.Reader) error {
 		return fmt.Errorf("解析路径失败: %w", err)
 	}
 	installMode, _ := cmd.Flags().GetBool("install")
-	return executeSearch(cmd.OutOrStdout(), cmd.Context(), paths, p, newSearchClient(p), args, stdin, installMode)
+	limit, _ := cmd.Flags().GetInt("limit")
+	return executeSearch(cmd.OutOrStdout(), cmd.Context(), paths, p, newSearchClient(p), args, stdin, installMode, limit)
 }
 
 // newSearchClient 读取 config.toml 并构建聚合 registry client。
@@ -117,7 +121,8 @@ func executeSearchAll(out io.Writer, ctx context.Context, regClient registry.Cli
 	}
 	sort.Strings(tools)
 	if len(tools) == 0 {
-		fmt.Fprintln(out, "No tools available. Run `dvm provider list --fetch` to check providers.")
+		fmt.Fprintln(out, "No tools available.")
+		fmt.Fprintln(out, "Provide at least one provider, e.g. dvm provider add <dir|url>.")
 		return nil
 	}
 	fmt.Fprintln(out, "Available tools:")
@@ -131,7 +136,7 @@ func executeSearchAll(out io.Writer, ctx context.Context, regClient registry.Cli
 
 // executeSearch 核心逻辑：拉取清单 → 过滤 → 打印 → 可选交互安装。
 func executeSearch(out io.Writer, ctx context.Context, paths system.PathsResolver, p system.DvmPaths,
-	regClient registry.Client, args []string, stdin io.Reader, installMode bool) error {
+	regClient registry.Client, args []string, stdin io.Reader, installMode bool, limit int) error {
 	tool := strings.TrimSpace(args[0])
 	query := ""
 	if len(args) == 2 {
@@ -161,6 +166,9 @@ func executeSearch(out io.Writer, ctx context.Context, paths system.PathsResolve
 		versions = append(versions, v)
 	}
 	sortVersionsDesc(versions)
+	if limit > 0 && len(versions) > limit {
+		versions = versions[:limit]
+	}
 
 	// 本机已安装 / 激活状态。
 	manager := runtime.NewManager(paths)
@@ -179,7 +187,7 @@ func executeSearch(out io.Writer, ctx context.Context, paths system.PathsResolve
 		if query != "" {
 			fmt.Fprintf(out, "No versions found for %s matching %q.\n", tool, query)
 		} else {
-			fmt.Fprintf(out, "No versions found for %s. Run `dvm provider list --fetch` to check providers.\n", tool)
+			fmt.Fprintf(out, "No versions found for %s\n", tool)
 		}
 		return nil
 	}
@@ -230,6 +238,14 @@ func matchSearchVersion(tool, wantTool, version, query string) bool {
 	}
 	if query == "" {
 		return true
+	}
+	// >= 前缀：版本下限过滤（如 ">=20" 只保留 >=20 的版本）。
+	if strings.HasPrefix(query, ">=") {
+		minV := strings.TrimSpace(strings.TrimPrefix(query, ">="))
+		if minV == "" {
+			return true
+		}
+		return registry.CompareVersion(version, minV) >= 0
 	}
 	return strings.HasPrefix(strings.ToLower(version), strings.ToLower(query))
 }
