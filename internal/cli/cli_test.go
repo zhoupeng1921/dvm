@@ -158,7 +158,7 @@ func TestRootCmd_DefaultRunsHelp(t *testing.T) {
 
 func TestPrintRuntimes_Empty(t *testing.T) {
 	var buf bytes.Buffer
-	printRuntimes(&buf, nil)
+	printRuntimes(&buf, nil, nil)
 	got := buf.String()
 	if !strings.Contains(got, "No runtimes installed.") {
 		t.Errorf("空列表应提示 No runtimes installed., 输出: %q", got)
@@ -172,7 +172,7 @@ func TestPrintRuntimes_TreeFormat(t *testing.T) {
 		{Tool: "python", Version: "3.12", Path: "/x/python/3.12"},
 	}
 	var buf bytes.Buffer
-	printRuntimes(&buf, items)
+	printRuntimes(&buf, items, map[string]string{})
 	got := buf.String()
 
 	// 校验关键字段。
@@ -211,7 +211,7 @@ func TestPrintRuntimes_SingleVersionNoMiddleBranch(t *testing.T) {
 		{Tool: "jdk", Version: "21", Path: "/x/jdk/21"},
 	}
 	var buf bytes.Buffer
-	printRuntimes(&buf, items)
+	printRuntimes(&buf, items, map[string]string{"jdk": "21"})
 	got := buf.String()
 	if strings.Contains(got, "├──") {
 		t.Errorf("单版本不应有 ├── 分支, 输出: %q", got)
@@ -221,6 +221,43 @@ func TestPrintRuntimes_SingleVersionNoMiddleBranch(t *testing.T) {
 	}
 }
 
+
+func TestPrintRuntimes_MarksActiveVersion(t *testing.T) {
+	items := []runtime.Runtime{
+		{Tool: "jdk", Version: "17", DirName: "17", Path: "/x/jdk/17"},
+		{Tool: "jdk", Version: "21", DirName: "21", Path: "/x/jdk/21"},
+		{Tool: "go", Version: "1.24.3", DirName: "1.24.3", Path: "/x/go/1.24.3"}, // 未激活工具
+	}
+	active := map[string]string{"jdk": "21"}
+	var buf bytes.Buffer
+	printRuntimes(&buf, items, active)
+	got := buf.String()
+
+	if !strings.Contains(got, "└──21 *") {
+		t.Errorf("激活版本应标记为 '└──21 *', 输出: %q", got)
+	}
+	if strings.Contains(got, "17 *") {
+		t.Errorf("未激活版本不应带 '*' 标记, 输出: %q", got)
+	}
+	if !strings.Contains(got, "1.24.3") || strings.Contains(got, "1.24.3 *") {
+		t.Errorf("未激活工具版本不应带 '*' 标记, 输出: %q", got)
+	}
+	if !strings.Contains(got, "* = currently in use (dvm use)") {
+		t.Errorf("有标记时应打印说明 'currently in use', 输出: %q", got)
+	}
+}
+
+func TestPrintRuntimes_NoMarkLegendWhenNothingActive(t *testing.T) {
+	items := []runtime.Runtime{
+		{Tool: "jdk", Version: "17", DirName: "17", Path: "/x/jdk/17"},
+	}
+	var buf bytes.Buffer
+	printRuntimes(&buf, items, map[string]string{})
+	got := buf.String()
+	if strings.Contains(got, "currently in use") {
+		t.Errorf("无激活版本时不应打印 '*' 说明, 输出: %q", got)
+	}
+}
 func TestUpdateCmd_HasForceFlag(t *testing.T) {
 	uc := findCmd("update")
 	if uc == nil {

@@ -1,0 +1,77 @@
+﻿package cli
+
+import (
+	"fmt"
+	"io"
+	"sort"
+
+	"github.com/spf13/cobra"
+
+	"gitee.com/zhoushouyi/dvm/internal/runtime"
+	"gitee.com/zhoushouyi/dvm/internal/system"
+)
+
+// listCmd 瀹炵幇 `dvm list`銆?//
+// 鎵弿 ~/.dvm/runtimes 涓嬫墍鏈夊凡瀹夎宸ュ叿鐨勭増鏈紝鎸夊伐鍏峰垎缁勬墦鍗版爲鐘剁粨鏋勶細
+//
+//	Installed:
+//
+//	jdk
+//	 鈹溾攢鈹€17
+//	 鈹斺攢鈹€21
+var listCmd = &cobra.Command{
+	Use:   "list",
+	Short: "鍒楀嚭宸插畨瑁呯殑杩愯鏃?,
+	Long: `鎵弿 ~/.dvm/runtimes 涓嬫墍鏈夊凡瀹夎宸ュ叿鐨勭増鏈紝鎸夊伐鍏峰垎缁勬墦鍗般€?
+渚嬪锛?  dvm list`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		paths := system.NewPathsResolver(system.NewOSHomeResolver())
+		manager := runtime.NewManager(paths)
+		items, err := manager.ScanAll()
+		if err != nil {
+			return fmt.Errorf("鎵弿杩愯鏃跺け璐? %w", err)
+		}
+		printRuntimes(cmd.OutOrStdout(), items)
+		return nil
+	},
+}
+
+// printRuntimes 灏嗚繍琛屾椂鍒楄〃浠ユ爲鐘舵牸寮忓啓鍏?w銆?// 鎻愬彇涓哄嚱鏁颁究浜庡崟鍏冩祴璇曘€?func printRuntimes(w io.Writer, items []runtime.Runtime) {
+	if len(items) == 0 {
+		fmt.Fprintln(w, "No runtimes installed.")
+		return
+	}
+	fmt.Fprintln(w, "Installed:")
+	fmt.Fprintln(w)
+
+	// 鎸?tool 鍒嗙粍骞舵帓搴忥紝淇濊瘉杈撳嚭鍙噸鐜般€?	byTool := map[string][]string{}
+	tools := map[string]bool{}
+	for _, r := range items {
+		if !tools[r.Tool] {
+			tools[r.Tool] = true
+		}
+		byTool[r.Tool] = append(byTool[r.Tool], r.Version)
+	}
+	sortedTools := make([]string, 0, len(tools))
+	for t := range tools {
+		sortedTools = append(sortedTools, t)
+	}
+	sort.Strings(sortedTools)
+	for _, tool := range sortedTools {
+		fmt.Fprintln(w, tool)
+		versions := byTool[tool]
+		sort.Strings(versions)
+		for i, v := range versions {
+			if i == len(versions)-1 {
+				fmt.Fprintf(w, " 鈹斺攢鈹€%s\n", v)
+			} else {
+				fmt.Fprintf(w, " 鈹溾攢鈹€%s\n", v)
+			}
+		}
+	}
+}
+
+func init() {
+	rootCmd.AddCommand(listCmd)
+}
+

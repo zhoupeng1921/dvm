@@ -110,10 +110,24 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "'go version' failed." }
 
     # ---- version (ldflags) ----
+    # Priority: -Version arg > VERSION file in repo root > latest git tag > timestamp fallback.
+    if ([string]::IsNullOrWhiteSpace($Version)) {
+        $verFile = Join-Path $RepoRoot "VERSION"
+        if (Test-Path $verFile) {
+            $v = (Get-Content $verFile -Raw).Trim()
+            if ($v) { $Version = $v }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($Version)) {
+        $tag = & git -C $RepoRoot describe --tags --abbrev=0 2>$null
+        if ($LASTEXITCODE -eq 0 -and $tag) { $Version = ($tag -replace '^v','') }
+    }
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $ts = Get-Date -Format "yyyyMMdd-HHmm"
         $Version = "v0.0.0-" + $ts
     }
+    # Normalize to v-prefixed version.
+    if (-not $Version.StartsWith("v")) { $Version = "v" + $Version }
     $ldPath = "gitee.com/zhoushouyi/dvm/internal/cli.Version"
     $ldflags = "-X " + $ldPath + "=" + $Version
     Write-Host ("==> Version = " + $Version + "  (ldflags: -X " + $ldPath + "=...)") -ForegroundColor Cyan
