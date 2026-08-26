@@ -487,7 +487,7 @@ func NewClientFromConfig(cfg *config.Config, baseDir string, fetcher Fetcher) Cl
 		}
 		// 多工具实时源：node/go/python/rust（registry.runtime_api[tool] 配置官方 API 入口）。
 		// 下载源选择 runtime_download[tool] 支持 official / 镜像名 / 完整镜像基地址。
-		for _, tool := range []string{"node", "go", "python", "rust", "yarn", "pnpm"} {
+		for _, tool := range []string{"node", "go", "python", "rust", "php", "pip", "yarn", "pnpm"} {
 			api := strings.TrimSpace(cfg.Registry.RuntimeAPI[tool])
 			// 用户选了下载源（runtime_download）但未配 API 时，用内置官方基地址兜底，
 			// 使“选源后即可查询实时版本”。

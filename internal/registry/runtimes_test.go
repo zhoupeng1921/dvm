@@ -87,6 +87,32 @@ func TestRuntimeBackend_UnknownMirrorRejected(t *testing.T) {
 	}
 }
 
+func TestRuntimeBackend_PHPListingParse(t *testing.T) {
+	html := `<a href="php-8.2.33-nts-Win32-vs16-x64.zip">php-8.2.33-nts-Win32-vs16-x64.zip</a>
+<a href="php-8.1.34-nts-Win32-vs16-x64.zip">php-8.1.34-nts-Win32-vs16-x64.zip</a>`
+	entries, err := parsePHPWinListing(html)
+	if err != nil {
+		t.Fatalf("parsePHPWinListing: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("应解析出 2 个版本, got %d", len(entries))
+	}
+	if entries[0].Version != "8.2.33" {
+		t.Errorf("降序排列后最大值应为 8.2.33, got %s", entries[0].Version)
+	}
+}
+
+func TestRuntimeBackend_PipFilePick(t *testing.T) {
+	files := []pipReleaseFile{
+		{Filename: "pip-26.2.1-py3-none-any.whl", URL: "https://x/pip.whl"},
+		{Filename: "pip-26.2.1.tar.gz", URL: "https://x/pip.tar.gz"},
+	}
+	f := pickPipFile(files)
+	if f == nil || !strings.HasSuffix(f.Filename, ".whl") {
+		t.Fatalf("应优先选择 wheel, got %+v", f)
+	}
+}
+
 func TestRuntimeBackend_UnknownToolRejected(t *testing.T) {
 	b := NewRuntimeBackend("cobol", "https://example.invalid", "", &routeFetcher{})
 	if _, err := b.Load(context.Background()); err == nil {

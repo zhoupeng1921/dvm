@@ -12,6 +12,12 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，使�
 - **安全安装**：所有安装操作仅限于用户主目录，绝不修改系统安装目录。
 - **动态配置**：版本号和下载 URL 均从外部配置或远程 API 动态获取，代码中不包含任何硬编码。
 
+
+windows环境测试如下
+
+![alt text](image.png)
+![alt text](image-1.png)
+![alt text](image-2.png)
 ## 项目结构
 
 ```
@@ -25,7 +31,7 @@ dvm
 │   └── dvm
 │       └── main.go
 ├── internal             # 核心业务逻辑（私有包）
-├── registry             # 工具 registry YAML（jdk/node/go/python/maven）
+├── registry             # 工具 registry YAML（jdk/node/go/python/php/pip/maven）
 ├── artifacts            # 一键安装/卸载脚本（install.bat 等）
 ├── verify.ps1           # 一键验证（go vet + URL 审计 + go test）
 └── go.mod               # Go 模块定义
@@ -90,7 +96,7 @@ dvm clean binmap -f        # 重置 binmap.json
 dvm clean all -f           # 清理 cache + shims + binmap
 ```
 
-#### 下载源配置（jdk / node / go / python / rust / pnpm / yarn 同构）
+#### 下载源配置（jdk / node / go / python / rust / php / pip / php / pip / pnpm / yarn 同构）
 
 ```bash
 dvm <tool> api <url>              # 设置官方元数据 API 基地址
@@ -124,6 +130,56 @@ dvm registry list               # 聚合列出所有可安装 tool@version
 > 数据源说明：`dvm init` 会默认创建 `~/.dvm/registry` 目录并把 `provider_paths` 默认设为 `["registry"]`。
 > 便携包（package.bat 产物）自带 `registry/*.yaml`，`install.bat` 安装时自动复制到 `~/.dvm/registry`，
 > 因此**不需要源码**即可直接 `dvm search jdk` / `dvm install jdk@21`。
+
+### PHP（php）与 pip（pip）
+
+DVM 以与 node/go/python 相同的实时源方式管理 php 与 pip：
+
+```bash
+# 选择下载源（内置预设：php:windows 官方 Windows 预编译二进制）
+dvm php download windows          # 或 dvm php mirror list 查看全部
+# pip 内置 aliyun / tuna 镜像预设
+dvm pip download aliyun
+dvm pip download tuna
+
+# 查询实时版本
+dvm search php
+dvm search pip
+
+# 安装并激活
+dvm install php@8.2        # 分段前缀 → 最高 8.2.x
+dvm use php@8.2.33
+dvm install pip@26.2
+```
+
+平台说明：
+- **php**：官方仅对 Windows 提供预编译二进制（`downloads.php.net/~windows/releases/`，NTS vs16 x64 zip）；Linux/macOS 官方只有源码包，请使用 registry YAML 配置你自己的预编译镜像。
+- **pip**：官方 PyPI 提供跨平台 wheel（`pypi.org/pypi/pip/json`），安装后建议配合 Python 使用 `python -m pip -V`，或直接调用解压目录下的 `Scripts/pip` / `Scripts/pip.exe`。
+
+### PHP（php）与 pip（pip）
+
+DVM 以与 node/go/python 相同的实时源方式管理 php 与 pip：
+
+```bash
+# 选择下载源（内置预设：php:windows 官方 Windows 预编译二进制）
+dvm php download windows          # 或 dvm php mirror list 查看全部
+# pip 内置 aliyun / tuna 镜像预设
+dvm pip download aliyun
+dvm pip download tuna
+
+# 查询实时版本
+dvm search php
+dvm search pip
+
+# 安装并激活
+dvm install php@8.2        # 分段前缀 → 最高 8.2.x
+dvm use php@8.2.33
+dvm install pip@26.2
+```
+
+平台说明：
+- **php**：官方仅对 Windows 提供预编译二进制（`downloads.php.net/~windows/releases/`，NTS vs16 x64 zip）；Linux/macOS 官方只有源码包，请使用 registry YAML 配置你自己的预编译镜像。
+- **pip**：官方 PyPI 提供跨平台 wheel（`pypi.org/pypi/pip/json`），安装后建议配合 Python 使用 `python -m pip -V`，或直接调用解压目录下的 `Scripts/pip` / `Scripts/pip.exe`。
 
 ### Node.js 工具链（node / npm / pnpm / yarn）
 

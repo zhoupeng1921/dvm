@@ -1,4 +1,4 @@
-package registry
+﻿package registry
 
 import (
 	"bytes"
@@ -20,10 +20,10 @@ func projectRegistryDir(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "registry"))
 }
 
-// TestRegistryDir_HasAllFiveProviders 验证 5 份 YAML 文件都存在。
-func TestRegistryDir_HasAllFiveProviders(t *testing.T) {
+// TestRegistryDir_HasAllSevenProviders 验证 5 份 YAML 文件都存在。
+func TestRegistryDir_HasAllSevenProviders(t *testing.T) {
 	dir := projectRegistryDir(t)
-	cases := []string{"jdk.yaml", "maven.yaml", "go.yaml", "python.yaml", "node.yaml"}
+	cases := []string{"jdk.yaml", "maven.yaml", "go.yaml", "python.yaml", "node.yaml", "php.yaml", "pip.yaml"}
 	for _, name := range cases {
 		abs := filepath.Join(dir, name)
 		if _, err := os.Stat(abs); err != nil {
@@ -46,6 +46,8 @@ func TestRegistryYAMLs_ParseAndFlattenWindows(t *testing.T) {
 		{"go.yaml", "go"},
 		{"python.yaml", "python"},
 		{"node.yaml", "node"},
+		{"php.yaml", "php"},
+		{"pip.yaml", "pip"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -93,7 +95,7 @@ func TestRegistryYAMLs_ParseAndFlattenWindows(t *testing.T) {
 // 或 127.0.0.1 这类明显不应出现在公共 provider 里的地址。
 func TestRegistryYAMLs_NoLocalhostOrFileURL(t *testing.T) {
 	dir := projectRegistryDir(t)
-	cases := []string{"jdk.yaml", "maven.yaml", "go.yaml", "python.yaml", "node.yaml"}
+	cases := []string{"jdk.yaml", "maven.yaml", "go.yaml", "python.yaml", "node.yaml", "php.yaml", "pip.yaml"}
 	for _, name := range cases {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

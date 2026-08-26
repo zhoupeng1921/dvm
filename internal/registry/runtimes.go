@@ -34,6 +34,9 @@ var RuntimeMirrorPresets = map[string]string{
 	"yarn:official":  "https://registry.yarnpkg.com",
 	"pnpm:npmmirror": "https://registry.npmmirror.com",
 	"pnpm:official":  "https://registry.npmjs.org",
+	"php:windows":    "https://downloads.php.net/~windows",
+	"pip:aliyun":     "https://mirrors.aliyun.com/pypi/simple",
+	"pip:tuna":       "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
 }
 
 // MergeRuntimePresetMirrors 返回预设+自定义合并后的镜像表（自定义同名覆盖）。
@@ -134,12 +137,16 @@ func (b *RuntimeBackend) Load(ctx context.Context) (*Manifest, error) {
 		return b.loadPython(ctx)
 	case "rust":
 		return b.loadRust(ctx)
+	case "php":
+		return b.loadPHP(ctx)
+	case "pip":
+		return b.loadPip(ctx)
 	case "yarn":
 		return b.loadNpmPkg(ctx)
 	case "pnpm":
 		return b.loadNpmPkg(ctx)
 	default:
-		return nil, fmt.Errorf("不支持的 runtime 工具: %q（支持 node/go/python/rust/yarn/pnpm）", b.tool)
+		return nil, fmt.Errorf("不支持的 runtime 工具: %q（支持 node/go/python/rust/php/pip/yarn/pnpm）", b.tool)
 	}
 }
 
@@ -522,6 +529,168 @@ func (b *RuntimeBackend) rustDvmKey() string {
 	return "unknown"
 }
 
+// -------------------- php（Windows 二进制 zip）--------------------
+
+// phpWinEntry 是 PHP Windows releases 页面的一个 NTS x64 zip 版本条目。
+type phpWinEntry struct {
+	Version string
+}
+
+// loadPHP 抓取 downloads.php.net/~windows/releases/ HTML 目录页，
+// 提取 php-<ver>-nts-Win32-vs16-x64.zip 作为实时元数据。
+// 官方仅对 Windows 提供预编译二进制；Linux/macOS 使用 registry YAML 兜底。
+func (b *RuntimeBackend) loadPHP(ctx context.Context) (*Manifest, error) {
+	osName, arch, dvmKey, ok := b.phpPlatform()
+	if !ok {
+		return nil, fmt.Errorf("当前平台 %s/%s 暂无 php 预编译二进制（官方仅提供源码包）", b.goos, b.goarch)
+	}
+	body, err := b.fetchRaw(ctx, strings.TrimRight(b.downloadBase(), "/")+"/releases/")
+	if err != nil {
+		return nil, err
+	}
+	entries, perr := parsePHPWinListing(string(body))
+	if perr != nil {
+		return nil, perr
+	}
+	manifest := &Manifest{}
+	for _, e := range entries {
+		u := b.phpURL(e.Version, osName, arch)
+		if u == "" {
+			continue
+		}
+		manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
+			Tool:         "php",
+			Version:      e.Version,
+			URL:          u,
+			Archive:      "zip",
+			Platform:     dvmKey,
+			ProviderFile: b.providerFile(),
+		})
+	}
+	return manifest, nil
+}
+
+// parsePHPWinListing 从 HTML 目录页提取所有 NTS x64 zip 版本号（按版本号降序）。
+func parsePHPWinListing(html string) ([]phpWinEntry, error) {
+	re := regexp.MustCompile(`php-([0-9]+\.[0-9]+\.[0-9]+)-nts-Win32-vs16-x64\.zip`)
+	seen := map[string]bool{}
+	var out []phpWinEntry
+	for _, m := range re.FindAllStringSubmatch(html, -1) {
+		if len(m) < 2 || seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		out = append(out, phpWinEntry{Version: m[1]})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("解析 php Windows releases 失败：未找到版本")
+	}
+	sort.Slice(out, func(i, j int) bool { return compareVersion(out[i].Version, out[j].Version) > 0 })
+	return out, nil
+}
+
+// phpURL 生成 Windows 官方 NTS x64 zip 下载地址。
+func (b *RuntimeBackend) phpURL(v, osName, arch string) string {
+	if osName != "win" || arch != "x64" {
+		return ""
+	}
+	return strings.TrimRight(b.downloadBase(), "/") + "/releases/php-" + v + "-nts-Win32-vs16-x64.zip"
+}
+
+// phpPlatform 仅 Windows amd64 提供预编译二进制。
+func (b *RuntimeBackend) phpPlatform() (osName, arch, dvmKey string, ok bool) {
+	switch b.goos {
+	case "windows":
+		if b.goarch == "amd64" {
+			return "win", "x64", "windows-x64", true
+		}
+	}
+	return "", "", "", false
+}
+
+// -------------------- pip（PyPI JSON 包）--------------------
+
+// pipReleaseFile 是 PyPI JSON releases[v] 中的单个文件条目。
+type pipReleaseFile struct {
+	Filename string `json:"filename"`
+	URL      string `json:"url"`
+}
+
+// loadPip 抓取 {api}/pip/json（PyPI 标准 JSON），
+// 每个稳定版本优先选择 wheel（.whl，zip 归档），否则回退到 tar.gz。
+// wheel 解压后没有顶层可执行文件，Bin 留空由 installer 自动扫描，
+// 使用方式建议 `python -m pip` 或 pip 自带的 Scripts/pip.exe。
+func (b *RuntimeBackend) loadPip(ctx context.Context) (*Manifest, error) {
+	metaURL := b.apiBase + "/pip/json"
+	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
+		metaURL = base + "/pip/json"
+	}
+	body, err := b.fetchRaw(ctx, metaURL)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Releases map[string][]pipReleaseFile `json:"releases"`
+	}
+	if derr := json.Unmarshal(body, &doc); derr != nil {
+		return nil, fmt.Errorf("解析 pip PyPI JSON 失败: %w", derr)
+	}
+	if len(doc.Releases) == 0 {
+		return nil, errors.New("解析 pip PyPI JSON 失败：releases 为空")
+	}
+	manifest := &Manifest{}
+	for v, files := range doc.Releases {
+		if strings.Contains(v, "-") {
+			// 跳过 beta/rc/post 等预发布版本
+			continue
+		}
+		f := pickPipFile(files)
+		if f == nil {
+			continue
+		}
+		archive := "zip"
+		if strings.HasSuffix(f.Filename, ".tar.gz") {
+			archive = "tar.gz"
+		}
+		manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
+			Tool:         "pip",
+			Version:      v,
+			URL:          f.URL,
+			Archive:      archive,
+			Platform:     b.pipPlatform(),
+			ProviderFile: b.providerFile(),
+		})
+	}
+	return manifest, nil
+}
+
+// pickPipFile 从某版本的发布文件中选择 wheel，否则回退第一个文件。
+func pickPipFile(files []pipReleaseFile) *pipReleaseFile {
+	for i := range files {
+		if strings.HasSuffix(files[i].Filename, ".whl") {
+			return &files[i]
+		}
+	}
+	if len(files) > 0 {
+		return &files[0]
+	}
+	return nil
+}
+
+// pipPlatform 与 npmPlatform 相同：wheel 为跨平台纯 Python 包。
+func (b *RuntimeBackend) pipPlatform() string {
+	switch b.goos {
+	case "windows":
+		return "windows-x64"
+	case "linux":
+		return "linux-x64"
+	case "darwin":
+		return "darwin-x64"
+	}
+	return "unknown"
+}
+
+
 // -------------------- yarn / pnpm（npm registry 包） --------------------
 
 // npmPkgEntry 是 registry.npmjs.org/<pkg> JSON 的版本摘要子集。
@@ -642,4 +811,6 @@ var RuntimeOfficialAPIs = map[string]string{
 	"rust":   "https://static.rust-lang.org/dist",
 	"yarn":   "https://registry.npmjs.org",
 	"pnpm":   "https://registry.npmjs.org",
+	"php":    "https://downloads.php.net/~windows",
+	"pip":    "https://pypi.org/pypi",
 }
