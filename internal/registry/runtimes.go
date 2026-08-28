@@ -36,6 +36,8 @@ var RuntimeMirrorPresets = map[string]string{
 	"pnpm:official":  "https://registry.npmjs.org",
 	"php:windows":    "https://downloads.php.net/~windows",
 	"pip:aliyun":     "https://mirrors.aliyun.com/pypi/simple",
+	"uv:ghproxy":    "https://ghproxy.com/",
+	"uv:ghfast":     "https://ghfast.top/",
 	"pip:tuna":       "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
 }
 
@@ -145,6 +147,8 @@ func (b *RuntimeBackend) Load(ctx context.Context) (*Manifest, error) {
 		return b.loadNpmPkg(ctx)
 	case "pnpm":
 		return b.loadNpmPkg(ctx)
+	case "uv":
+		return b.loadUv(ctx)
 	default:
 		return nil, fmt.Errorf("不支持的 runtime 工具: %q（支持 node/go/python/rust/php/pip/yarn/pnpm）", b.tool)
 	}
@@ -769,6 +773,146 @@ func (b *RuntimeBackend) npmBin() []string {
 	return nil
 }
 
+
+// -------------------- uv --------------------
+
+type githubReleaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
+type githubRelease struct {
+	TagName string               `json:"tag_name"`
+	Assets  []githubReleaseAsset `json:"assets"`
+}
+
+
+// uvMirror rewrites a GitHub host URL through the configured download mirror.
+// When download is "" (empty) or "official", the URL is returned unchanged.
+// Otherwise the mirror base (from mirrors or direct URL) is prepended.
+func (b *RuntimeBackend) uvMirror(url string) string {
+	if b.download == "" || strings.EqualFold(b.download, "official") {
+		return url
+	}
+	base := b.uvMirrorBase()
+	if base == "" {
+		return url
+	}
+	return strings.TrimRight(base, "/") + "/" + url
+}
+
+// uvMirrorBase returns the mirror prefix for GitHub-hosted URLs.
+func (b *RuntimeBackend) uvMirrorBase() string {
+	if key, ok := b.mirrors[b.tool+":"+b.download]; ok && key != "" {
+		return key
+	}
+	if strings.HasPrefix(b.download, "http://") || strings.HasPrefix(b.download, "https://") {
+		return b.download
+	}
+	return ""
+}
+
+func (b *RuntimeBackend) loadUv(ctx context.Context) (*Manifest, error) {
+	apiURL := b.uvMirror(b.apiBase)
+	body, err := b.fetchRaw(ctx, apiURL)
+	if err != nil {
+		return nil, err
+	}
+	var releases []githubRelease
+	if derr := json.Unmarshal(body, &releases); derr != nil {
+		return nil, fmt.Errorf("解析 uv GitHub Releases 失败: %w", derr)
+	}
+	platKey := b.uvDVMPlatformKey()
+	if platKey == "" {
+		return nil, fmt.Errorf("当前平台 %s/%s 不支持 uv", b.goos, b.goarch)
+	}
+	manifest := &Manifest{}
+	for _, rel := range releases {
+		v := strings.TrimPrefix(rel.TagName, "v")
+		if v == "" {
+			continue
+		}
+		for _, asset := range rel.Assets {
+			assetPlat, archive := b.uvPlatformAsset(asset.Name)
+			if assetPlat != platKey {
+				continue
+			}
+			manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
+				Tool:         "uv",
+				Version:      v,
+				URL:          b.uvMirror(asset.BrowserDownloadURL),
+				Archive:      archive,
+				Platform:     platKey,
+				Home:         "",
+				Bin:          b.uvBin(platKey),
+				ProviderFile: b.providerFile(),
+			})
+			break
+		}
+	}
+	return manifest, nil
+}
+
+func (b *RuntimeBackend) uvDVMPlatformKey() string {
+	switch b.goos {
+	case "windows":
+		if b.goarch == "amd64" {
+			return "windows-x64"
+		}
+	case "linux":
+		switch b.goarch {
+		case "amd64":
+			return "linux-x64"
+		case "arm64":
+			return "linux-arm64"
+		}
+	case "darwin":
+		switch b.goarch {
+		case "amd64":
+			return "darwin-x64"
+		case "arm64":
+			return "darwin-arm64"
+		}
+	}
+	return ""
+}
+
+func (b *RuntimeBackend) uvPlatformAsset(name string) (platformKey, archive string) {
+	// uv release assets use Rust target triples; the arch + OS must match jointly
+	// to avoid e.g. uv-aarch64-pc-windows-msvc.zip being mistaken for amd64.
+	switch {
+	// ── Windows ──
+	case strings.Contains(name, "x86_64-pc-windows"):
+		return "windows-x64", "zip"
+	case strings.Contains(name, "i686-pc-windows"):
+		return "windows-x86", "zip"
+	case strings.Contains(name, "aarch64-pc-windows"):
+		return "windows-arm64", "zip"
+	// ── Linux ──
+	case strings.Contains(name, "x86_64-unknown-linux"):
+		return "linux-x64", "tar.gz"
+	case strings.Contains(name, "aarch64-unknown-linux"):
+		return "linux-arm64", "tar.gz"
+	case strings.Contains(name, "armv7-unknown-linux"):
+		return "linux-arm", "tar.gz"
+	case strings.Contains(name, "i686-unknown-linux"):
+		return "linux-x86", "tar.gz"
+	// ── macOS ──
+	case strings.Contains(name, "x86_64-apple-darwin"):
+		return "darwin-x64", "tar.gz"
+	case strings.Contains(name, "aarch64-apple-darwin"):
+		return "darwin-arm64", "tar.gz"
+	}
+	return "", ""
+}
+
+func (b *RuntimeBackend) uvBin(platformKey string) []string {
+	if strings.HasPrefix(platformKey, "windows") {
+		return []string{"uv.exe", "uvx.exe"}
+	}
+	return []string{"uv", "uvx"}
+}
+
 // -------------------- helpers --------------------
 
 func (b *RuntimeBackend) downloadBase() string {
@@ -813,4 +957,5 @@ var RuntimeOfficialAPIs = map[string]string{
 	"pnpm":   "https://registry.npmjs.org",
 	"php":    "https://downloads.php.net/~windows",
 	"pip":    "https://pypi.org/pypi",
+	"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
 }

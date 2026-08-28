@@ -80,8 +80,11 @@ func DefaultConfig() *Config {
 				"rust":   "https://static.rust-lang.org/dist",
 				"yarn":   "https://registry.npmjs.org",
 				"pnpm":   "https://registry.npmjs.org",
+				"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
 			},
-			RuntimeDownload: map[string]string{},
+			RuntimeDownload: map[string]string{
+				"uv": "ghproxy",
+			},
 			RuntimeMirrors:  map[string]string{},
 		},
 	}

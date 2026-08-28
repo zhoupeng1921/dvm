@@ -36,6 +36,27 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 	if providerPaths == nil {
 		providerPaths = []string{}
 	}
+	// runtime_download / runtime_api 与 DefaultConfig 合并：配置文件里缺省的 tool
+	// （如 uv）沿用内置国内镜像默认值，避免"空表覆盖默认值"退回官方直链。
+	defaults := DefaultConfig()
+	rd := v.GetStringMapString("registry.runtime_download")
+	if rd == nil {
+		rd = map[string]string{}
+	}
+	ra := v.GetStringMapString("registry.runtime_api")
+	if ra == nil {
+		ra = map[string]string{}
+	}
+	for k, val := range defaults.Registry.RuntimeDownload {
+		if _, ok := rd[k]; !ok {
+			rd[k] = val
+		}
+	}
+	for k, val := range defaults.Registry.RuntimeAPI {
+		if _, ok := ra[k]; !ok {
+			ra[k] = val
+		}
+	}
 	return &Config{
 		Paths: PathsConfig{
 			Runtimes: v.GetString("paths.runtimes"),
@@ -49,8 +70,8 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			JDKAPI:          v.GetString("registry.jdk_api"),
 			JDKDownload:     v.GetString("registry.jdk_download"),
 			JDKMirrors:      v.GetStringMapString("registry.jdk_mirrors"),
-			RuntimeAPI:      v.GetStringMapString("registry.runtime_api"),
-			RuntimeDownload: v.GetStringMapString("registry.runtime_download"),
+			RuntimeAPI:      ra,
+			RuntimeDownload: rd,
 			RuntimeMirrors:  v.GetStringMapString("registry.runtime_mirrors"),
 		},
 	}, nil

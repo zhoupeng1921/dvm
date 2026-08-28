@@ -146,7 +146,7 @@ func executeSearch(out io.Writer, ctx context.Context, paths system.PathsResolve
 		return fmt.Errorf("工具名不能为空")
 	}
 
-	m, err := regClient.Fetch(ctx)
+	m, err := regClient.FetchForTool(ctx, tool)
 	if err != nil {
 		return fmt.Errorf("拉取 registry 清单失败: %w", err)
 	}

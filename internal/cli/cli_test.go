@@ -31,7 +31,7 @@ func findCmdIn(root *cobra.Command, use string) *cobra.Command {
 
 func TestVersionCmd_PrintsVersion(t *testing.T) {
 	orig := Version
-	Version = "v0.1.0"
+	Version = "v0.2.0"
 	defer func() { Version = orig }()
 
 	var buf bytes.Buffer
@@ -44,7 +44,7 @@ func TestVersionCmd_PrintsVersion(t *testing.T) {
 		t.Fatalf("RunE 失败: %v", err)
 	}
 	got := buf.String()
-	want := "DVM v0.1.0"
+	want := "DVM v0.2.0"
 	if !strings.Contains(got, want) {
 		t.Errorf("输出 %q 未包含 %q", got, want)
 	}

@@ -29,6 +29,7 @@ type Client interface {
 	// LatestVersions 返回该 tool 在 manifest 中所有版本号列表，按"新版在前"降序排列。
 	// 若 manifest 中不存在该 tool，返回空切片（而非错误）。
 	LatestVersions(ctx context.Context, tool string) ([]string, error)
+	FetchForTool(ctx context.Context, tool string) (*Manifest, error)
 }
 
 // httpClient 是 Client 的默认实现。
@@ -88,6 +89,10 @@ func (c *httpClient) Resolve(ctx context.Context, tool, version string) (*Runtim
 }
 
 // LatestVersions 按降序返回 tool 的所有版本。
+func (c *httpClient) FetchForTool(ctx context.Context, tool string) (*Manifest, error) {
+	return c.Fetch(ctx)
+}
+
 func (c *httpClient) LatestVersions(ctx context.Context, tool string) ([]string, error) {
 	m, err := c.Fetch(ctx)
 	if err != nil {

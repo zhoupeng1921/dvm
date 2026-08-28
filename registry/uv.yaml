@@ -1,0 +1,121 @@
+name: uv
+# uv 鈥?Python 椤圭洰渚濊禆绠＄悊鍣?琛屼负绠＄悊銆傜敱 Astral 鍙戝竷銆?
+# GitHub Releases: https://github.com/astral-sh/uv/releases
+#
+# 鎻愮ず锛欴VM 鏀寔鈥滃垎娈靛墠缂€鍖归厤鈥濊嚜鍔ㄨВ鏋愶細
+#   dvm install uv@0.8    鈫?鍖归厤鏈€楂?0.8.x
+#   dvm install uv@0.8.5  鈫?绮剧‘鍖归厤
+versions:
+  "0.8.5":
+    platform:
+      windows-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.8.5/uv-x86_64-pc-windows-msvc.zip
+        archive: zip
+        home: .
+        bin:
+          - uv.exe
+          - uvx.exe
+      linux-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.8.5/uv-x86_64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      linux-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.8.5/uv-aarch64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.8.5/uv-x86_64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.8.5/uv-aarch64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+
+  "0.7.14":
+    platform:
+      windows-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.7.14/uv-x86_64-pc-windows-msvc.zip
+        archive: zip
+        home: .
+        bin:
+          - uv.exe
+          - uvx.exe
+      linux-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.7.14/uv-x86_64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      linux-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.7.14/uv-aarch64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.7.14/uv-x86_64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.7.14/uv-aarch64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+
+  "0.6.14":
+    platform:
+      windows-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.6.14/uv-x86_64-pc-windows-msvc.zip
+        archive: zip
+        home: .
+        bin:
+          - uv.exe
+          - uvx.exe
+      linux-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.6.14/uv-x86_64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      linux-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.6.14/uv-aarch64-unknown-linux-gnu.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-x64:
+        url: https://github.com/astral-sh/uv/releases/download/0.6.14/uv-x86_64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx
+      darwin-arm64:
+        url: https://github.com/astral-sh/uv/releases/download/0.6.14/uv-aarch64-apple-darwin.tar.gz
+        archive: tar.gz
+        home: .
+        bin:
+          - uv
+          - uvx

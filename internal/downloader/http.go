@@ -28,7 +28,7 @@ func NewHTTPClient() HTTPClient {
 // DefaultUserAgent 是 DVM 发起的 HTTP 请求统一 User-Agent。
 // TUNA 等国内镜像会拒绝 Go 默认的 "Go-http-client/1.1"（返回 403），
 // 因此所有 HTTP 出口（下载器 + registry fetcher）必须设置此 UA。
-const DefaultUserAgent = "DVM/0.1.0 (+https://gitee.com/zhoushouyi/dvm) curl/8"
+const DefaultUserAgent = "DVM/0.2.0 (+https://gitee.com/zhoushouyi/dvm) curl/8"
 
 // Get 用 ctx 构造请求（带统一 User-Agent）并委托到底层 http.Client。
 func (c *httpStdClient) Get(ctx context.Context, url string) (*http.Response, error) {

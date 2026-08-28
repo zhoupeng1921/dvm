@@ -13,10 +13,10 @@ import (
 
 // Version 是 DVM 版本号，通过构建时 ldflags 注入：
 //
-//	go build -ldflags "-X gitee.com/zhoushouyi/dvm/internal/cli.Version=v0.1.0" ./cmd/dvm
+//	go build -ldflags "-X gitee.com/zhoushouyi/dvm/internal/cli.Version=v0.2.0" ./cmd/dvm
 //
-// 默认值 "v0.1.0" 仅在未注入时使用，不构成"硬编码版本"（规则 7）。
-var Version = "v0.1.0"
+// 默认值 "v0.2.0" 仅在未注入时使用，不构成"硬编码版本"（规则 7）。
+var Version = "v0.2.0"
 
 // rootCmd 是 dvm 顶层命令。
 var rootCmd = &cobra.Command{

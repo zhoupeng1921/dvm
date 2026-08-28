@@ -412,8 +412,131 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 //  1. 本平台（runtime.GOOS/GOARCH 生成 key）具体条目
 //  2. Platform 空（老 TOML 通配条目）
 //     都不存在 → 错误。
+
+// FetchForTool 返回仅含指定 tool 的 Manifest，用于 search/install 按工具按需加载。
+// 相比 Fetch（全量聚合所有 backend），单工具查询只加载可能提供该工具的 backend：
+//   - LocalProviderDirBackend：本地目录读取开销小，始终加载（无法预先知道内容）；
+//   - TOML/YAML 远程与实时源：携带工具的 backend 才会加载，跳过无关远程源，
+//     避免 search node/go 时被 uv 的 github.com API 或其它不可达源拖慢。
+// 冲突与优先级语义与 Fetch 完全一致；tool 不存在时返回空 Manifest（而非错误）。
+func (a *AggregatorClient) FetchForTool(ctx context.Context, tool string) (*Manifest, error) {
+	tool = strings.TrimSpace(strings.ToLower(tool))
+	if tool == "" {
+		return a.Fetch(ctx)
+	}
+	type entry struct {
+		rv       RuntimeVersion
+		source   string
+		priority int
+	}
+	byTriple := map[tripleKey][]entry{}
+	var backendWarnings []string
+	for _, be := range a.backends {
+		// 远程/实时 backend 只有工具名匹配时才加载；本地目录始终加载。
+		if !backendMayProvide(be, tool) {
+			continue
+		}
+		m, err := be.Load(ctx)
+		if err != nil {
+			backendWarnings = append(backendWarnings, fmt.Sprintf("%s: %v", be.Source(), err))
+			continue
+		}
+		src := be.Source()
+		prio := 0
+		if pb, ok := be.(PriorityBackend); ok {
+			prio = pb.Priority()
+		}
+		for i := range m.Runtimes {
+			rv := m.Runtimes[i]
+			if rv.Tool != tool {
+				continue
+			}
+			if rv.ProviderFile == "" {
+				rv.ProviderFile = src
+			}
+			k := tripleKey{Tool: rv.Tool, Version: rv.Version, Platform: rv.Platform}
+			byTriple[k] = append(byTriple[k], entry{rv: rv, source: src, priority: prio})
+		}
+	}
+	if len(byTriple) == 0 && len(backendWarnings) > 0 {
+		return nil, fmt.Errorf("所有 backend 加载失败: %s", strings.Join(backendWarnings, "; "))
+	}
+	// 与 Fetch 相同的冲突处理：同一三元组内 URL 相同视为同源重复；
+	// URL 不同且优先级相同才报冲突；高优先级（实时源）覆盖低优先级（静态）。
+	var conflicts []Conflict
+	for k, list := range byTriple {
+		if len(list) < 2 {
+			continue
+		}
+		maxPrio := 0
+		for _, e := range list {
+			if e.priority > maxPrio {
+				maxPrio = e.priority
+			}
+		}
+		hi := make([]entry, 0, len(list))
+		for _, e := range list {
+			if e.priority == maxPrio {
+				hi = append(hi, e)
+			}
+		}
+		seen := map[string]bool{}
+		best := make([]entry, 0, len(hi))
+		for _, e := range hi {
+			u := normalizeURLForCompare(e.rv.URL)
+			if seen[u] {
+				continue
+			}
+			seen[u] = true
+			best = append(best, e)
+		}
+		if len(best) > 1 {
+			conflicts = append(conflicts, Conflict{
+				Tool:     k.Tool,
+				Version:  k.Version,
+				Platform: k.Platform,
+				SourceA:  best[0].source,
+				URLA:     best[0].rv.URL,
+				SourceB:  best[1].source,
+				URLB:     best[1].rv.URL,
+			})
+			continue
+		}
+		byTriple[k] = best
+	}
+	if len(conflicts) > 0 {
+		return nil, &AggregateError{Conflicts: conflicts}
+	}
+	all := make([]RuntimeVersion, 0, len(byTriple))
+	for _, list := range byTriple {
+		all = append(all, list[0].rv)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Version != all[j].Version {
+			return compareVersion(all[i].Version, all[j].Version) > 0
+		}
+		return all[i].Platform < all[j].Platform
+	})
+	return &Manifest{Runtimes: all}, nil
+}
+
+// backendMayProvide 判断 backend 是否可能产出指定 tool：
+//   - 本地目录 / TOML / YAML 远程 backend 无法预先知道内容，始终加载；
+//   - 实时源（RuntimeBackend / Adoptium / Oracle）按工具名精确匹配，跳过无关源。
+func backendMayProvide(be Backend, tool string) bool {
+	switch b := be.(type) {
+	case *LocalProviderDirBackend, *TOMLRemoteBackend, *YAMLRemoteEntrypointBackend:
+		return true
+	case *RuntimeBackend:
+		return strings.EqualFold(b.tool, tool)
+	case *AdoptiumBackend, *OracleBackend:
+		return strings.EqualFold(tool, "jdk")
+	}
+	// 未知类型（未来新增 backend）保守加载，避免漏掉条目。
+	return true
+}
 func (a *AggregatorClient) Resolve(ctx context.Context, tool, version string) (*RuntimeVersion, error) {
-	m, err := a.Fetch(ctx)
+	m, err := a.FetchForTool(ctx, tool)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +557,7 @@ func (a *AggregatorClient) Resolve(ctx context.Context, tool, version string) (*
 // LatestVersions 返回 tool 所有版本（去重），按降序排序。
 // 版本匹配忽略 Platform（即：只要 tool@version 在某平台存在就算收录）。
 func (a *AggregatorClient) LatestVersions(ctx context.Context, tool string) ([]string, error) {
-	m, err := a.Fetch(ctx)
+	m, err := a.FetchForTool(ctx, tool)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +610,7 @@ func NewClientFromConfig(cfg *config.Config, baseDir string, fetcher Fetcher) Cl
 		}
 		// 多工具实时源：node/go/python/rust（registry.runtime_api[tool] 配置官方 API 入口）。
 		// 下载源选择 runtime_download[tool] 支持 official / 镜像名 / 完整镜像基地址。
-		for _, tool := range []string{"node", "go", "python", "rust", "php", "pip", "yarn", "pnpm"} {
+		for _, tool := range []string{"node", "go", "python", "rust", "php", "pip", "yarn", "pnpm", "uv"} {
 			api := strings.TrimSpace(cfg.Registry.RuntimeAPI[tool])
 			// 用户选了下载源（runtime_download）但未配 API 时，用内置官方基地址兜底，
 			// 使“选源后即可查询实时版本”。
