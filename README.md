@@ -1,8 +1,19 @@
-# DVM - Developer Version Manager
+# DVM - Developer Version Manager（开发者多版本管理工具）
 
-DVM（Developer Version Manager）是一个开发环境版本管理工具，使用 Go 1.22+ 编写，用于统一管理多种开发工具的不同版本。
+**DVM（Developer Version Manager）** 是一个使用 **Go 1.22+** 编写的跨平台 **开发环境版本管理工具（runtime version manager）**，用于在 Windows 10/11、Linux、macOS 上统一管理 JDK/Java、Node.js、Go、Python、PHP、pip、Maven、pnpm、yarn、Rust 等多种开发工具的不同版本，支持一键查询、安装、切换、卸载，并内置国内镜像（清华 TUNA、中科大 USTC、阿里云、npmmirror）加速下载。项目托管在 `gitee.com/zhoushouyi/dvm`，遵循 Apache-2.0 开源协议。
 
-> **平台状态**：当前完整支持 **Windows 10/11**（一键安装 + shim + PATH 管理）；**Linux / macOS 为主要设计目标**，shim 目前主要验证 Windows，跨平台声明需要在 CI 中进一步验证。
+**检索关键词（Keywords）**：`dvm`、`Developer Version Manager`、`runtime version manager`、`多版本管理工具`、`版本切换`、`nvm 替代`、`sdkman 替代`、`asdf 替代`、`JDK 版本管理`、`Node.js 版本管理`、`Python 版本管理`、`Go 版本管理`、`PHP 版本管理`、`Maven 版本管理`、`pnpm/yarn 版本管理`、`Windows 开发环境一键安装`、`国内镜像下载`、`TUNA`、`USTC`、`npmmirror`
+
+> **平台状态**：当前完整支持 Windows 10/11（一键安装 + shim + PATH 管理）；Linux / macOS 为主要设计目标，shim 目前主要验证 Windows，跨平台声明需要在 CI 中进一步验证。
+
+## 定位与同类工具对比
+
+| 工具           | 定位 |
+| -------------- | ---- |
+| nvm / n        | 只管理 Node.js |
+| sdkman         | 主要面向 JVM 生态 |
+| asdf           | 插件化，配置成本较高 |
+| **DVM（本项目）** | 一个 CLI 统一管理 jdk/node/go/python/php/pip/maven/pnpm/yarn 等多种运行时，内置国内镜像，Windows 一键安装 |
 
 ## 核心特性
 
@@ -12,12 +23,12 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，使�
 - **安全安装**：所有安装操作仅限于用户主目录，绝不修改系统安装目录。
 - **动态配置**：版本号和下载 URL 均从外部配置或远程 API 动态获取，代码中不包含任何硬编码。
 
-
-windows环境测试如下
+Windows 环境测试如下：
 
 ![alt text](image.png)
 ![alt text](image-1.png)
 ![alt text](image-2.png)
+
 ## 项目结构
 
 ```
@@ -96,7 +107,7 @@ dvm clean binmap -f        # 重置 binmap.json
 dvm clean all -f           # 清理 cache + shims + binmap
 ```
 
-#### 下载源配置（jdk / node / go / python / rust / php / pip / php / pip / pnpm / yarn 同构）
+#### 下载源配置（jdk / node / go / python / rust / php / pip / pnpm / yarn 同构）
 
 ```bash
 dvm <tool> api <url>              # 设置官方元数据 API 基地址
@@ -130,31 +141,6 @@ dvm registry list               # 聚合列出所有可安装 tool@version
 > 数据源说明：`dvm init` 会默认创建 `~/.dvm/registry` 目录并把 `provider_paths` 默认设为 `["registry"]`。
 > 便携包（package.bat 产物）自带 `registry/*.yaml`，`install.bat` 安装时自动复制到 `~/.dvm/registry`，
 > 因此**不需要源码**即可直接 `dvm search jdk` / `dvm install jdk@21`。
-
-### PHP（php）与 pip（pip）
-
-DVM 以与 node/go/python 相同的实时源方式管理 php 与 pip：
-
-```bash
-# 选择下载源（内置预设：php:windows 官方 Windows 预编译二进制）
-dvm php download windows          # 或 dvm php mirror list 查看全部
-# pip 内置 aliyun / tuna 镜像预设
-dvm pip download aliyun
-dvm pip download tuna
-
-# 查询实时版本
-dvm search php
-dvm search pip
-
-# 安装并激活
-dvm install php@8.2        # 分段前缀 → 最高 8.2.x
-dvm use php@8.2.33
-dvm install pip@26.2
-```
-
-平台说明：
-- **php**：官方仅对 Windows 提供预编译二进制（`downloads.php.net/~windows/releases/`，NTS vs16 x64 zip）；Linux/macOS 官方只有源码包，请使用 registry YAML 配置你自己的预编译镜像。
-- **pip**：官方 PyPI 提供跨平台 wheel（`pypi.org/pypi/pip/json`），安装后建议配合 Python 使用 `python -m pip -V`，或直接调用解压目录下的 `Scripts/pip` / `Scripts/pip.exe`。
 
 ### PHP（php）与 pip（pip）
 
