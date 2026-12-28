@@ -114,6 +114,10 @@ dvm
 
 - [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
 
+Gitee 上打开 `dist/dvm-v0.2.0-windows-amd64.zip` 后点「下载」即可：
+
+![Gitee 直接下载发布包](gitee-download.png)
+
 ### 验证（提交前建议执行）
 
 ```powershell
