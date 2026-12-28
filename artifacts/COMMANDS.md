@@ -19,6 +19,7 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，
 | dvm list | 列出已安装的运行时 |
 | dvm current [tool] | 显示当前激活版本，如 dvm current jdk（适合脚本解析） |
 | dvm env [--shell bash|zsh|powershell] | 输出将 ~/.dvm/shims 加入 PATH 的片段 |
+| dvm ui [--addr 127.0.0.1:port] [--no-open] | 启动本地 Web 界面（只监听回环地址，启动链接自带 token）：查看已安装版本、一键切换、移除版本、搜索并安装（SSE 实时进度，可随时「取消安装」中断下载）、按工具选择下载源（下拉框写入 config.toml，等同 `dvm <tool> download`；镜像下载失败会自动回退官方源）；页面下半部分「维护中心」等价提供 doctor 环境诊断、update 检查可升级 / 升级 / 强制重装、prune 清理旧版本与 clean 清理缓存/文件（清理类操作先预览、确认后才真正删除） |
 
 ## 二、安装 / 升级 / 卸载
 

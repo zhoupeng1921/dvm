@@ -56,6 +56,8 @@ func TestProviderAddRemoveConfigRoundTrip(t *testing.T) {
 	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
 	cfg.Registry.JDKAPI = ""
 	cfg.Registry.RuntimeAPI = map[string]string{}
+	// 默认配置里 runtime_download["uv"] 非空会触发 uv 实时源兜底（走网络），测试里一并关掉
+	cfg.Registry.RuntimeDownload = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{"./registry"}
 	if err := loader.Save(p.ConfigFile, cfg); err != nil {
 		t.Fatalf("初始保存失败: %v", err)
@@ -149,6 +151,8 @@ func TestProviderAggregator_LocalProviderDir(t *testing.T) {
 	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
 	cfg.Registry.JDKAPI = ""
 	cfg.Registry.RuntimeAPI = map[string]string{}
+	// 默认配置里 runtime_download["uv"] 非空会触发 uv 实时源兜底（走网络），测试里一并关掉
+	cfg.Registry.RuntimeDownload = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp) // baseDir = tmp/.dvm（providersDir 是绝对路径，不依赖它）
 
@@ -190,6 +194,8 @@ func TestRegistryList_WithLocalProvider(t *testing.T) {
 	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
 	cfg.Registry.JDKAPI = ""
 	cfg.Registry.RuntimeAPI = map[string]string{}
+	// 默认配置里 runtime_download["uv"] 非空会触发 uv 实时源兜底（走网络），测试里一并关掉
+	cfg.Registry.RuntimeDownload = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp)
 	client := buildRegistryClient(cfg, p, nil)
@@ -235,6 +241,8 @@ func TestInstallCmd_RegistryAccessWithoutLegacyURL(t *testing.T) {
 	// 仅测本地 provider：关闭默认实时源，避免被开箱即用的官方源干扰断言。
 	cfg.Registry.JDKAPI = ""
 	cfg.Registry.RuntimeAPI = map[string]string{}
+	// 默认配置里 runtime_download["uv"] 非空会触发 uv 实时源兜底（走网络），测试里一并关掉
+	cfg.Registry.RuntimeDownload = map[string]string{}
 	cfg.Registry.ProviderPaths = []string{providersDir}
 	p := newDvmPathsForTest(t, tmp)
 	client := buildRegistryClient(cfg, p, nil)

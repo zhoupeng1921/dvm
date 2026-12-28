@@ -41,7 +41,7 @@ var installCmd = &cobra.Command{
 
     [registry]
     jdk_api = "https://api.adoptium.net"
-    # 可选：jdk_download = "https://mirrors.tuna.tsinghua.edu.cn/Adoptium"
+    # 可选：jdk_download = "huaweicloud"（内置国内镜像）或完整基地址
 
   然后即可：dvm install jdk@21`,
 	Args: cobra.ExactArgs(1),
