@@ -74,4 +74,8 @@ verify.log
 *.log
 *.zip
 _build_sandbox_*/
+# build.ps1 从 tests/ 复制到 artifacts/ 的测试脚本（生成产物，源文件在 tests/）
+artifacts/run-smoke-local.ps1
+artifacts/run-e2e-fake-registry.ps1
+artifacts/README-TEST.md
 
