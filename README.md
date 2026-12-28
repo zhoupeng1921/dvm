@@ -6,6 +6,62 @@
 
 > **平台状态**：当前完整支持 Windows 10/11（一键安装 + shim + PATH 管理）；Linux / macOS 为主要设计目标，shim 目前主要验证 Windows，跨平台声明需要在 CI 中进一步验证。
 
+## 本地 Web 控制台（dvm ui）— 推荐用法
+
+不想记命令？一条命令打开浏览器页面，**安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断** 全部点点鼠标就能完成：
+
+```bash
+dvm ui                        # 启动本地控制台（随机端口 + 自动打开浏览器）
+dvm ui --no-open              # 只打印访问链接，不自动打开浏览器
+dvm ui --addr 127.0.0.1:7878  # 指定监听地址
+```
+
+界面只监听本机回环地址（默认 `127.0.0.1` 随机端口），启动链接自带一次性 token：
+未带 token 访问页面会返回 403，调用 API 会返回 401，请复制命令行输出的完整链接打开。
+页面与 CLI 读写同一套 `~/.dvm` 数据（`config.toml` / `state.json` / `binmap.json` / `runtimes/`），
+按 `Ctrl+C` 或关闭终端即停止服务。
+
+页面预览：
+
+**1. 启动控制台** — 在终端执行 `dvm ui`，复制打印出的带 token 链接在浏览器打开：
+
+![启动 dvm ui](ui-start.png)
+
+**2. 控制台主界面** — 左侧已安装的运行时（切换 / 移除），右侧安装新版本（工具、前缀版本、下载源、实时日志）：
+
+![DVM 控制台主界面](ui-console.png)
+
+**3. 维护中心** — 环境诊断 doctor / 更新 update / 清理旧版本 prune / 清理缓存 clean（清理类先预览再确认）：
+
+![DVM 维护中心](ui-maintenance.jpg)
+
+**页面操作指南**
+
+1. **顶栏与统计卡**
+   - 顶栏显示 `DVM_HOME` 根目录；统计卡展示已安装工具数、版本数、已激活数、可安装工具数。
+   - 启动或刷新时若发现"幽灵激活项"（`state.json` 激活的版本目录已不存在），会自动清除该激活项并弹出提示。
+
+2. **左栏「已安装的运行时」**
+   - 顶部输入框按工具 / 版本过滤；「刷新」重新扫描 `~/.dvm/runtimes`。
+   - 每个版本右侧：「切换」= 激活该版本（等价 `dvm use`）；垃圾桶按钮 = 移除该版本（先弹确认框）。
+   - 移除当前激活版本会自动取消激活；该工具已无其他版本时连带清理 binmap 与 shim。
+
+3. **右栏「安装新版本」**
+   - 选择工具（记住上次选择；工具列表仅本地 provider 扫描 + 已配置实时源，不联网不卡顿）；输入版本或前缀（如 `3` / `3.9`），也可点击下方版本标签快速填入。
+   - 「下载源」下拉按工具列出官方源与内置国内镜像（如 jdk 的 TUNA / Oracle CDN、go 的阿里云 / 中科大、python 的 TUNA、uv 的 gh-proxy 等），选择后立即写入 `~/.dvm/config.toml`（与 `dvm <tool> download` 等价）。
+   - 点「安装」后日志区实时输出进度与百分比；进行中可点「取消安装」中断下载；镜像安装失败会自动改回官方源重试一次；完成后自动刷新左侧列表。
+
+4. **维护中心（页面下半部分，4 张卡片）**
+   - **环境诊断 doctor**：点「运行诊断」检查 `~/.dvm` 根目录、runtimes / shims / cache 目录与 `config.toml`，逐项显示 `[OK]` / `[FAIL]`（等价 `dvm doctor`）。
+   - **更新 update**：
+     - 点「检查可升级」扫描已安装工具并对比 registry 最新版本，列出 `工具 · 已安装 → 最新`，每行点「升级」即可（等价 `dvm update <tool>`）；
+     - 也可手动输入 `工具`（升到最新）或 `工具@版本`（升级 / 降级到指定版本），勾选「强制重装」等价于 `dvm update --force`；
+     - 任务日志在卡片下方的 `update log` 终端实时输出（SSE），完成后自动刷新列表并重新检查更新。
+   - **清理旧版本 prune**：选择范围（全部工具或单个工具）与保留数量（默认 2），先点「预览」查看"将被清理 / 保留"清单（激活版本始终保留），确认无误后点「确认清理」才真正卸载；改动范围或数量后预览自动失效，需要重新预览（等价 `dvm prune` 的 dry-run → `--force`）。
+   - **清理缓存 / 文件 clean**：目标可选 `cache`（下载缓存）、`shims`（全部 shim）、`binmap`（重置命令映射）、`all`（三者合并）；同样先「预览」再「确认清理」。清空 shim / binmap 后执行一次 `dvm use <tool>@<版本>` 即可重新生成（等价 `dvm clean <target>` 的 dry-run → `--force`）。
+
+> 提示：页面上的所有写操作都与对应 CLI 命令完全等价（doctor / install / use / uninstall / update / prune / clean），可随时在 CLI 与页面之间混合使用。
+
 ## 定位与同类工具对比
 
 | 工具           | 定位 |
@@ -22,12 +78,10 @@
 - **Shim 机制**：通过 shim 拦截并路由所有工具命令到当前激活的版本，实现无缝切换。
 - **安全安装**：所有安装操作仅限于用户主目录，绝不修改系统安装目录。
 - **动态配置**：版本号和下载 URL 均从外部配置或远程 API 动态获取，代码中不包含任何硬编码。
-
-Windows 环境测试如下：
-
-![alt text](image.png)
-![alt text](image-1.png)
-![alt text](image-2.png)
+- **本地 Web 控制台**：`dvm ui` 启动的浏览器页面覆盖安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断等常用操作，安装与更新实时输出进度、可取消。
+- **Shim 硬链接瘦身**：同卷 shim 默认硬链接到 `dvm.exe`（N 个 shim 只占一份体积），旧的整份副本会在下次 `use` / `install` 时自动迁移为硬链接。
+- **状态自愈**：`state.json` 中指向已不存在目录的"幽灵激活项"会在 `dvm ui` 启动或刷新时自动清除并给出提示。
+- **下载稳健性**：下载自动重试（瞬态网络错误 / 5xx，最多 3 次），页面可随时取消；选了国内镜像失败时会自动回退官方源重试一次。
 
 ## 项目结构
 
@@ -42,7 +96,11 @@ dvm
 │   └── dvm
 │       └── main.go
 ├── internal             # 核心业务逻辑（私有包）
+│   ├── app              # 应用服务层（CLI 与 Web UI 共用同一套业务动作）
+│   ├── ui               # dvm ui 本地 Web 服务 + 内嵌单页控制台
+│   └── ...
 ├── registry             # 工具 registry YAML（jdk/node/go/python/php/pip/maven）
+├── tests                # 离线冒烟 / 本地假 registry E2E 脚本与说明
 ├── artifacts            # 一键安装/卸载脚本（install.bat 等）
 ├── verify.ps1           # 一键验证（go vet + URL 审计 + go test）
 └── go.mod               # Go 模块定义
@@ -55,6 +113,7 @@ dvm
 ```powershell
 .\verify.ps1          # go vet + 硬编码 URL 审计 + go test ./...
 .\verify.ps1 -NoTest  # 只跑 vet 与审计
+.\build.ps1 -Smoke -E2E   # 构建并运行离线冒烟 + 本地假 registry E2E（脚本位于 tests/，说明见 tests/README-TEST.md）
 ```
 
 ### 构建
@@ -66,6 +125,12 @@ go build -o dvm ./cmd/dvm
 ### 使用（完整命令参考）
 
 所有命令的详细参数均可通过 `dvm <command> --help` 查询，也可以直接运行 `dvm` 查看命令列表。
+
+Windows 命令行实测截图（`dvm list` / `dvm use` / `dvm search`）：
+
+![dvm list](image.png)
+![dvm use + dvm current](image-1.png)
+![dvm search](image-2.png)
 
 #### 基础命令
 
@@ -95,6 +160,16 @@ dvm prune [--all|-a]        # 清理旧版本：默认 keep=2、dry-run
 dvm prune -a --force        # 真正执行（--keep N 调整保留数量）
 dvm prune jdk@11 -f         # 精确删除指定版本（非激活版本）
 ```
+
+#### 本地 Web 界面（dvm ui）
+
+```bash
+dvm ui                        # 启动本地控制台（随机端口 + 自动打开浏览器）
+dvm ui --no-open              # 只打印访问链接，不自动打开浏览器
+dvm ui --addr 127.0.0.1:7878  # 指定监听地址
+```
+
+页面能做什么、怎么点，见文首 **[本地 Web 控制台（dvm ui）— 推荐用法](#本地-web-控制台dvm-ui推荐用法)**。
 
 #### 环境 / shim 管理
 
