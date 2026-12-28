@@ -9,7 +9,7 @@
 *.test
 *.out
 /bin/
-/dist/
+/dist/*
 /build/
 
 # ===== Go 工具产物 =====
@@ -73,6 +73,8 @@ tmp/
 verify.log
 *.log
 *.zip
+# dist/ 下的发布 zip 需要能直接从仓库下载，单独放行（放在 *.zip 之后覆盖忽略规则）
+!/dist/*.zip
 _build_sandbox_*/
 # build.ps1 从 tests/ 复制到 artifacts/ 的测试脚本（生成产物，源文件在 tests/）
 artifacts/run-smoke-local.ps1

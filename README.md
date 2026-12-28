@@ -108,6 +108,12 @@ dvm
 
 ## 快速开始
 
+### 直接下载（免构建）
+
+不想自己编译：直接下载仓库内已打包好的 Windows 包，解压后双击 `install.bat`（或直接使用 `dvm.exe`）：
+
+- [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
+
 ### 验证（提交前建议执行）
 
 ```powershell
