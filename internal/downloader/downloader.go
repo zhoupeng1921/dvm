@@ -102,9 +102,55 @@ const (
 	progressMinBytes    = 1024 * 1024 // 1 MiB
 )
 
+// 下载重试策略：TLS 握手超时 / 连接被重置 / 5xx 这类瞬时网络故障很常见
+// （尤其 GitHub Release 直连），重试几次通常能成功，不必让用户手动重来。
+const (
+	downloadMaxAttempts    = 3
+	downloadRetryBaseDelay = 1 * time.Second // 退避基数：1s、2s
+)
+
+// retryableError 标记"可以整次重来"的下载错误（网络/瞬时 5xx）。
+// checksum 不匹配、本地写文件失败、4xx 等不可重试错误不包装它。
+type retryableError struct{ err error }
+
+func (e *retryableError) Error() string { return e.err.Error() }
+func (e *retryableError) Unwrap() error { return e.err }
+
+func retryablef(format string, args ...any) error {
+	return &retryableError{err: fmt.Errorf(format, args...)}
+}
+
 // Download 流式下载到临时文件，校验 hash 后 rename 到 dest。
 // cb 可以为 nil；否则会在每次下载阈值跨越时发出 ProgressEvent。
+// 遇到可重试的网络错误时最多尝试 downloadMaxAttempts 次（指数退避）。
 func (d *httpDownloader) Download(ctx context.Context, url, checksumHex, algo, dest string, cb ProgressCallback) error {
+	var lastErr error
+	for attempt := 1; attempt <= downloadMaxAttempts; attempt++ {
+		err := d.downloadOnce(ctx, url, checksumHex, algo, dest, cb)
+		if err == nil {
+			return nil
+		}
+		var re *retryableError
+		if !errors.As(err, &re) {
+			return err
+		}
+		lastErr = err
+		if attempt == downloadMaxAttempts {
+			break
+		}
+		// 退避等待期间响应 ctx 取消
+		delay := downloadRetryBaseDelay * time.Duration(1<<(attempt-1))
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("下载被取消: %w", ctx.Err())
+		case <-time.After(delay):
+		}
+	}
+	return fmt.Errorf("%w（已重试 %d 次仍失败，可检查网络或设置 HTTPS_PROXY 走代理）", lastErr, downloadMaxAttempts)
+}
+
+// downloadOnce 执行一次完整下载尝试。
+func (d *httpDownloader) downloadOnce(ctx context.Context, url, checksumHex, algo, dest string, cb ProgressCallback) error {
 	send := func(ev ProgressEvent) {
 		if cb == nil {
 			return
@@ -114,10 +160,14 @@ func (d *httpDownloader) Download(ctx context.Context, url, checksumHex, algo, d
 	}
 	resp, err := d.client.Get(ctx, url)
 	if err != nil {
-		return fmt.Errorf("下载失败: %w", err)
+		return retryablef("下载失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// 5xx / 408 / 429 视为瞬时故障可重试；其余 4xx 直接报错
+		if resp.StatusCode >= 500 || resp.StatusCode == 408 || resp.StatusCode == 429 {
+			return retryablef("下载失败: HTTP %d", resp.StatusCode)
+		}
 		return fmt.Errorf("下载失败: HTTP %d", resp.StatusCode)
 	}
 
@@ -188,7 +238,7 @@ func (d *httpDownloader) Download(ctx context.Context, url, checksumHex, algo, d
 				break
 			}
 			cleanup()
-			return fmt.Errorf("读取下载流失败: %w", rerr)
+			return retryablef("读取下载流失败: %w", rerr)
 		}
 	}
 	if err := tmp.Close(); err != nil {

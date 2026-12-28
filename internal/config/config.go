@@ -83,7 +83,7 @@ func DefaultConfig() *Config {
 				"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
 			},
 			RuntimeDownload: map[string]string{
-				"uv": "ghproxy",
+				"uv": "gh-proxy",
 			},
 			RuntimeMirrors:  map[string]string{},
 		},

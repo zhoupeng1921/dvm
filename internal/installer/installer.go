@@ -336,7 +336,8 @@ func (i *defaultInstaller) Install(ctx context.Context, tool, version string, pr
 		callProgress(progress, "Downloading: %s", rv.URL)
 		if err := i.downloader.Download(ctx, rv.URL, hashHex, hashAlgo, cacheFile, dlcb); err != nil {
 			_ = os.Remove(cacheFile)
-			return fmt.Errorf("下载失败: %w", err)
+			// downloader 的错误本身已带 "下载失败: ..." 前缀，这里直接返回避免重复包裹
+			return err
 		}
 	}
 
@@ -1163,6 +1164,13 @@ func (i *defaultInstaller) EnsureBinmapAndShims(ctx context.Context, tool, versi
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	// 0. 把历史上"整份复制"出来的 shim 转成指向主二进制的硬链接（瘦身；幂等；失败忽略）。
+	relinked := 0
+	if i.shimManager != nil {
+		if n, rerr := i.shimManager.RelinkAll(); rerr == nil {
+			relinked = n
+		}
+	}
 	// 1. 双通道解析真实安装路径（标准路径 或 扫描 Version/DirName）。
 	//    这样即使 state/use 传的是规范化 Version，也能命中前缀目录 jdk-21.0.10。
 	targetPath, resolveErr := i.resolveRuntimeDir(tool, version)
@@ -1228,7 +1236,7 @@ func (i *defaultInstaller) EnsureBinmapAndShims(ctx context.Context, tool, versi
 			return false, fmt.Errorf("保存 binmap 失败: %w", serr)
 		}
 	}
-	changed := (binmapAdded + shimCreated) > 0
+	changed := (binmapAdded+shimCreated) > 0 || relinked > 0
 	return changed, nil
 }
 

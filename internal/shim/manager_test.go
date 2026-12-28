@@ -196,6 +196,92 @@ func TestManager_RemovePathInjection(t *testing.T) {
 	}
 }
 
+// canHardlink 探测 dir 所在文件系统是否支持硬链接（不支持时相关用例跳过）。
+func canHardlink(t *testing.T, dir string) bool {
+	t.Helper()
+	a := filepath.Join(dir, ".hl-a")
+	b := filepath.Join(dir, ".hl-b")
+	if err := os.WriteFile(a, []byte("x"), 0644); err != nil {
+		return false
+	}
+	defer os.Remove(a)
+	defer os.Remove(b)
+	return os.Link(a, b) == nil
+}
+
+func TestManager_GenerateUsesHardlink(t *testing.T) {
+	m, shimsDir, srcPath := newTestManager(t)
+	if !canHardlink(t, shimsDir) {
+		t.Skip("当前文件系统不支持硬链接，Generate 会回退为复制")
+	}
+	if err := m.Generate("java"); err != nil {
+		t.Fatalf("Generate 失败: %v", err)
+	}
+	si, err := os.Stat(srcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	di, err := os.Stat(filepath.Join(shimsDir, shimFileName("java")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(si, di) {
+		t.Error("shim 应为指向可执行源的硬链接（与源 SameFile）")
+	}
+	// 多个 shim 共享同一份数据
+	for i := 0; i < 5; i++ {
+		if err := m.Generate("cmd" + string(rune('a'+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 幂等：重复 Generate 后仍是指向同一源的硬链接
+	if err := m.Generate("java"); err != nil {
+		t.Fatal(err)
+	}
+	di2, err := os.Stat(filepath.Join(shimsDir, shimFileName("java")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(si, di2) {
+		t.Error("重复 Generate 后应仍是指向源的硬链接")
+	}
+}
+
+func TestManager_RelinkAllConvertsCopies(t *testing.T) {
+	m, shimsDir, srcPath := newTestManager(t)
+	if !canHardlink(t, shimsDir) {
+		t.Skip("当前文件系统不支持硬链接")
+	}
+	// 造两份"旧版整份复制"出来的 shim（独立文件，不是硬链接）
+	for _, name := range []string{"java", "python"} {
+		p := filepath.Join(shimsDir, shimFileName(name))
+		if err := os.WriteFile(p, []byte("old copy content"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := m.RelinkAll()
+	if err != nil {
+		t.Fatalf("RelinkAll 失败: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("转换个数 = %d, want 2", n)
+	}
+	si, _ := os.Stat(srcPath)
+	for _, name := range []string{"java", "python"} {
+		di, serr := os.Stat(filepath.Join(shimsDir, shimFileName(name)))
+		if serr != nil {
+			t.Fatalf("%s 丢失: %v", name, serr)
+		}
+		if !os.SameFile(si, di) {
+			t.Errorf("%s 未被转成硬链接", name)
+		}
+	}
+	// 幂等：再调用一次无事可做
+	if n2, rerr := m.RelinkAll(); rerr != nil || n2 != 0 {
+		t.Errorf("第二次 RelinkAll = %d err=%v, want 0", n2, rerr)
+	}
+}
+
 func TestStripExeExt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		if got := stripExeExt("java.exe"); got != "java" {

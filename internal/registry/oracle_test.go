@@ -21,10 +21,10 @@ func TestOracleBackend_LoadWindows(t *testing.T) {
 	if rv.Tool != "jdk" {
 		t.Errorf("Tool=%q", rv.Tool)
 	}
-	if rv.Version != "26" {
-		t.Errorf("Version=%q want 26", rv.Version)
+	if rv.Version != "27" {
+		t.Errorf("Version=%q want 27", rv.Version)
 	}
-	wantURL := "https://download.oracle.com/java/26/latest/jdk-26_windows-x64_bin.zip"
+	wantURL := "https://download.oracle.com/java/27/archive/jdk-27_windows-x64_bin.zip"
 	if rv.URL != wantURL {
 		t.Errorf("URL=%q want %q", rv.URL, wantURL)
 	}
@@ -54,7 +54,7 @@ func TestOracleBackend_AllMajors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, major := range []string{"26", "25", "24", "21", "17"} {
+	for _, major := range []string{"27", "26", "25", "24", "21", "17"} {
 		found := false
 		for _, rv := range m.Runtimes {
 			if rv.Version == major {

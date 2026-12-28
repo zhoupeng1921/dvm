@@ -36,8 +36,8 @@ var RuntimeMirrorPresets = map[string]string{
 	"pnpm:official":  "https://registry.npmjs.org",
 	"php:windows":    "https://downloads.php.net/~windows",
 	"pip:aliyun":     "https://mirrors.aliyun.com/pypi/simple",
-	"uv:ghproxy":    "https://ghproxy.com/",
-	"uv:ghfast":     "https://ghfast.top/",
+	// uv 走 GitHub Release 下载：实测 ghproxy.com / ghfast.top 已不可用，gh-proxy.com 可用
+	"uv:gh-proxy":   "https://gh-proxy.com/",
 	"pip:tuna":       "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
 }
 

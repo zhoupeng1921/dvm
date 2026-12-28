@@ -41,6 +41,9 @@ func NewAdoptiumBackend(apiBase, download string, fetcher Fetcher) *AdoptiumBack
 // 仅作为候选：实际是否可用取决于镜像目录布局与 Adoptium 一致；
 // 用户可通过 config.toml 的 jdk_mirrors 覆盖同名预设。
 var AdoptiumPresetMirrors = map[string]string{
+	// 清华 TUNA Adoptium 镜像（实测可下载，如 21.0.13.1+2 / 25.x / 8u）。
+	// 注意：TUNA 每个大版本只同步最新构建，旧版本（如 21.0.10+7）不在镜像上；
+	// app.Install 在镜像下载失败时会自动改用官方源重试。
 	"tuna": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium",
 }
 

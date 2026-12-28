@@ -56,6 +56,9 @@ type fakeRegistryClient struct {
 func (f *fakeRegistryClient) Fetch(ctx context.Context) (*registry.Manifest, error) {
 	return nil, errors.New("not implemented")
 }
+func (f *fakeRegistryClient) FetchForTool(ctx context.Context, tool string) (*registry.Manifest, error) {
+	return nil, errors.New("not implemented")
+}
 func (f *fakeRegistryClient) Resolve(ctx context.Context, tool, version string) (*registry.RuntimeVersion, error) {
 	if f.err != nil {
 		return nil, f.err
@@ -548,6 +551,10 @@ func (f *fakeShimManager) List() ([]string, error) {
 
 func (f *fakeShimManager) PruneJunk() error {
 	return nil
+}
+
+func (f *fakeShimManager) RelinkAll() (int, error) {
+	return 0, nil
 }
 func (f *fakeShimManager) Remove(tool string) error {
 	f.removed = append(f.removed, tool)

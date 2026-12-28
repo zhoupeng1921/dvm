@@ -381,3 +381,49 @@ func TestVerifyFile_SHA512OK(t *testing.T) {
 		t.Errorf("skipped=%v err=%v", skipped, err)
 	}
 }
+
+// flakyClient 前 failures 次 Get 返回瞬时网络错误（模拟 TLS 握手超时），之后委托给真实客户端。
+type flakyClient struct {
+	failures int
+	calls    int
+	real     HTTPClient
+}
+
+func (c *flakyClient) Get(ctx context.Context, url string) (*http.Response, error) {
+	c.calls++
+	if c.calls <= c.failures {
+		return nil, errors.New("net/http: TLS handshake timeout")
+	}
+	return c.real.Get(ctx, url)
+}
+
+func TestDownload_RetriesTransientNetworkErrors(t *testing.T) {
+	body := "retry me"
+	_, url := newTLSServer(t, body, http.StatusOK, int64(len(body)))
+	client := &flakyClient{failures: 2, real: NewHTTPClient()}
+	d := NewDownloader(client)
+	dest := filepath.Join(t.TempDir(), "a.zip")
+	if err := d.Download(context.Background(), url, sha256Hex(body), "", dest, nil); err != nil {
+		t.Fatalf("瞬时网络错误应在重试后成功: %v", err)
+	}
+	if client.calls != 3 {
+		t.Errorf("尝试次数 = %d, want 3（首次失败 2 次 + 第 3 次成功）", client.calls)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || string(got) != body {
+		t.Errorf("dest = %q err=%v, want %q", string(got), err, body)
+	}
+}
+
+func TestDownload_DoesNotRetryClientError(t *testing.T) {
+	_, url := newTLSServer(t, "not found", http.StatusNotFound, -1)
+	client := &flakyClient{failures: 0, real: NewHTTPClient()}
+	d := NewDownloader(client)
+	err := d.Download(context.Background(), url, "", "", filepath.Join(t.TempDir(), "b.zip"), nil)
+	if err == nil {
+		t.Fatal("HTTP 404 应报错")
+	}
+	if client.calls != 1 {
+		t.Errorf("4xx 不应重试，实际尝试 %d 次", client.calls)
+	}
+}

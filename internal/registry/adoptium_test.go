@@ -101,7 +101,7 @@ func TestAdoptiumBackend_LoadMirrorBase(t *testing.T) {
 }
 
 func TestAdoptiumBackend_TunaPresetMirror(t *testing.T) {
-	// 用户需求：内置中文镜像预置（阿里云/清华/华为），download="tuna" 直接生效。
+	// 用户需求：内置中文镜像预置；download="tuna" 直接生效。
 	// 后端通过 WithMirrors(MergePresetMirrors(nil)) 注入内置预置表后，
 	// tuna 是合法镜像名，生成的 URL 指向清华 Adoptium 镜像目录。
 	b := newTestAdoptiumBackend("tuna").WithMirrors(MergePresetMirrors(nil))
