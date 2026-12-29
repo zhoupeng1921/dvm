@@ -147,8 +147,10 @@
   }
   /* 卡片不允许被 flex 压缩，高度不够时由外层滚动而不是压扁卡片 */
   .tool-card { flex: 0 0 auto; }
-  .tools-scroll::-webkit-scrollbar, #log::-webkit-scrollbar { width: 8px; }
-  .tools-scroll::-webkit-scrollbar-thumb, #log::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1); border-radius: 8px; }
+  .tools-scroll::-webkit-scrollbar, #log::-webkit-scrollbar, #maint-log::-webkit-scrollbar, .maint-body::-webkit-scrollbar { width: 10px; height: 10px; }
+  .tools-scroll::-webkit-scrollbar-thumb, #log::-webkit-scrollbar-thumb, #maint-log::-webkit-scrollbar-thumb, .maint-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .26); border-radius: 8px; }
+  .tools-scroll::-webkit-scrollbar-thumb:hover, #log::-webkit-scrollbar-thumb:hover, #maint-log::-webkit-scrollbar-thumb:hover, .maint-body::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .4); }
+  .tools-scroll::-webkit-scrollbar-track, #log::-webkit-scrollbar-track, #maint-log::-webkit-scrollbar-track, .maint-body::-webkit-scrollbar-track { background: rgba(255, 255, 255, .04); border-radius: 8px; }
   .tool-card {
     background: var(--panel-2); border: 1px solid var(--line);
     border-radius: 12px; padding: 12px 14px;
@@ -222,6 +224,8 @@
     margin-top: 14px; border: 1px solid var(--line); border-radius: 12px;
     overflow: hidden; background: #05070a;
     display: flex; flex-direction: column; flex: 1; min-height: 190px;
+    /* 限制日志终端最大高度，内容超出时在 #log 内部滚动（而不是把整个面板撑高） */
+    max-height: 48vh;
   }
   .terminal-bar {
     display: flex; align-items: center; gap: 6px; padding: 7px 10px;
@@ -231,9 +235,10 @@
   .terminal-bar .r { background: #f87171; } .terminal-bar .y { background: #fbbf24; } .terminal-bar .g { background: #34d399; }
   .terminal-bar span { margin-left: 6px; font-size: 11px; color: var(--dim); letter-spacing: .4px; }
   #log {
-    flex: 1; min-height: 150px; overflow: auto; padding: 10px 12px;
+    flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px;
     font-family: ui-monospace, Consolas, monospace; font-size: 12px;
     line-height: 1.65; color: #9fb0c7; white-space: pre-wrap; word-break: break-word;
+    scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) rgba(255, 255, 255, .04);
   }
   .log-line.ok { color: #6ee7b7; }
   .log-line.err { color: #fca5a5; }
@@ -274,16 +279,13 @@
   .maint-body .item-rm { color: #fca5a5; }
   .maint-body .item-keep { color: #9fb0c7; }
   .maint-body .item-dim { color: var(--dim); }
-  .maint-body::-webkit-scrollbar { width: 8px; }
-  .maint-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .1); border-radius: 8px; }
   #maint-terminal { margin-top: 12px; min-height: 130px; }
   #maint-log {
-    flex: 1; min-height: 90px; overflow: auto; padding: 10px 12px;
+    flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px;
     font-family: ui-monospace, Consolas, monospace; font-size: 12px;
     line-height: 1.65; color: #9fb0c7; white-space: pre-wrap; word-break: break-word;
+    scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) rgba(255, 255, 255, .04);
   }
-  #maint-log::-webkit-scrollbar { width: 8px; }
-  #maint-log::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .1); border-radius: 8px; }
 
   /* ---------- Toast ---------- */
   #toasts { position: fixed; right: 22px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; z-index: 40; }
