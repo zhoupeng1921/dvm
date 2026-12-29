@@ -2,6 +2,8 @@ package registry
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -709,9 +711,13 @@ func (b *RuntimeBackend) pipPlatform() string {
 // npmPkgEntry 是 registry.npmjs.org/<pkg> JSON 的版本摘要子集。
 type npmPkgEntry struct {
 	Version string `json:"version"`
-	Dist    struct {
-		Tarball string `json:"tarball"`
-		Shasum  string `json:"shasum"`
+	// Bin 是包的 bin 字段：多数包为对象 {"pnpm":"bin/pnpm.cjs"}，少数为单个字符串路径。
+	// 不同大版本布局可能变化（pnpm 12+ 入口在包根目录，没有 bin/ 子目录），故按元数据动态取。
+	Bin  json.RawMessage `json:"bin"`
+	Dist struct {
+		Tarball   string `json:"tarball"`
+		Shasum    string `json:"shasum"`
+		Integrity string `json:"integrity"`
 	} `json:"dist"`
 }
 
@@ -744,14 +750,20 @@ func (b *RuntimeBackend) loadNpmPkg(ctx context.Context) (*Manifest, error) {
 			continue
 		}
 		// npm registry 的 shasum 是 sha1（下载器仅支持 sha256/sha512），
-		// 故不声明 HashAlgo/HashHex（空=跳过校验并告警），保证安装可继续。
+		// 但 dist.integrity 通常是 sha512-<base64>，转成 hex 后即可正常校验；
+		// integrity 缺失时留空（跳过校验并告警），保证安装可继续。
+		hashAlgo, hashHex := parseNpmIntegrity(e.Dist.Integrity)
+		// 入口路径取自该版本的 bin 字段（老 pnpm 在 bin/*.cjs，pnpm 12+ 在包根目录）；
+		// bin 缺失时留空，由 installer 自动扫描兜底。
 		manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
 			Tool:         b.tool,
 			Version:      v,
 			URL:          e.Dist.Tarball,
 			Archive:      "tar.gz",
+			HashAlgo:     hashAlgo,
+			HashHex:      hashHex,
 			Platform:     b.npmPlatform(),
-			Bin:          b.npmBin(),
+			Bin:          parseNpmBin(e.Bin),
 			ProviderFile: b.providerFile(),
 		})
 	}
@@ -771,15 +783,59 @@ func (b *RuntimeBackend) npmPlatform() string {
 	return "unknown"
 }
 
-// npmBin 返回 yarn/pnpm 包安装后根目录下的可执行文件名（Windows 与 Unix 一致）。
-func (b *RuntimeBackend) npmBin() []string {
-	switch b.tool {
-	case "yarn":
-		return []string{"bin/yarn.js"}
-	case "pnpm":
-		return []string{"bin/pnpm.cjs", "bin/pnpx.cjs"}
+// parseNpmBin 解析 npm registry 版本元数据里的 bin 字段，返回包根目录下的入口相对路径：
+//   - 对象：{"pnpm":"bin/pnpm.cjs","pnpx":"bin/pnpx.cjs"}（pnpm 10 及以前）
+//           {"pnpm":"pnpm","pnpx":"pnpx"}（pnpm 12+ 根目录布局，无 bin/ 子目录）
+//   - 字符串："bin/yarn.js"（单入口包）
+//
+// 结果按命令名排序并去重；空值返回 nil 时 installer 跳过 bin 自检、改用自动扫描兜底。
+func parseNpmBin(raw json.RawMessage) []string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(p string) {
+		p = strings.TrimSpace(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"))
+		if p == "" || seen[p] {
+			return
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	var m map[string]string
+	if err := json.Unmarshal(raw, &m); err == nil && len(m) > 0 {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			add(m[k])
+		}
+		return out
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		add(s)
+		return out
 	}
 	return nil
+}
+
+// parseNpmIntegrity 把 npm registry 的 dist.integrity（"sha512-<base64>"）转成
+// downloader 可校验的 (algo, hex)；当前仅支持 sha512，无法解析时返回空（跳过校验）。
+func parseNpmIntegrity(raw string) (algo, hexStr string) {
+	s := strings.TrimSpace(raw)
+	if !strings.HasPrefix(s, "sha512-") {
+		return "", ""
+	}
+	sum, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "sha512-"))
+	if err != nil || len(sum) == 0 {
+		return "", ""
+	}
+	return "sha512", hex.EncodeToString(sum)
 }
 
 

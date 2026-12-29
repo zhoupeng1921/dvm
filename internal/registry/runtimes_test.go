@@ -135,6 +135,45 @@ func TestRuntimeBackend_PipFilePick(t *testing.T) {
 	}
 }
 
+func TestRuntimeBackend_NpmPkgBinAndIntegrity(t *testing.T) {
+	// pnpm 12+ 新布局：入口在包根目录，bin 无 bin/ 前缀；integrity 为 sha512 base64。
+	newLayout := `{"versions":{"12.29.0":{"version":"12.29.0","bin":{"pnpm":"pnpm","pnpx":"pnpx"},"dist":{"tarball":"https://registry.npmjs.org/pnpm/-/pnpm-12.29.0.tgz","integrity":"sha512-3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ=="}}}}`
+	b := NewRuntimeBackend("pnpm", "https://registry.npmjs.org", "", &routeFetcher{
+		assets: map[string]string{"/pnpm": newLayout},
+	})
+	m, err := b.Load(context.Background())
+	if err != nil {
+		t.Fatalf("pnpm Load: %v", err)
+	}
+	if len(m.Runtimes) != 1 {
+		t.Fatalf("pnpm 条目应 1 条，got %d", len(m.Runtimes))
+	}
+	rv := m.Runtimes[0]
+	if len(rv.Bin) != 2 || rv.Bin[0] != "pnpm" || rv.Bin[1] != "pnpx" {
+		t.Errorf("pnpm 12 bin 解析错: %v", rv.Bin)
+	}
+	if rv.HashAlgo != "sha512" || len(rv.HashHex) != 128 {
+		t.Errorf("integrity 未转成 sha512 hex: algo=%q len=%d", rv.HashAlgo, len(rv.HashHex))
+	}
+
+	// 老布局：bin/bin/*.cjs。
+	oldLayout := `{"versions":{"10.12.1":{"version":"10.12.1","bin":{"pnpm":"bin/pnpm.cjs","pnpx":"bin/pnpx.cjs"},"dist":{"tarball":"https://registry.npmjs.org/pnpm/-/pnpm-10.12.1.tgz"}}}}`
+	b2 := NewRuntimeBackend("pnpm", "https://registry.npmjs.org", "", &routeFetcher{
+		assets: map[string]string{"/pnpm": oldLayout},
+	})
+	m2, err := b2.Load(context.Background())
+	if err != nil {
+		t.Fatalf("pnpm old Load: %v", err)
+	}
+	rv2 := m2.Runtimes[0]
+	if len(rv2.Bin) != 2 || rv2.Bin[0] != "bin/pnpm.cjs" || rv2.Bin[1] != "bin/pnpx.cjs" {
+		t.Errorf("老 pnpm bin 解析错: %v", rv2.Bin)
+	}
+	if rv2.HashAlgo != "" || rv2.HashHex != "" {
+		t.Errorf("无 integrity 时应留空跳过校验: algo=%q hex=%q", rv2.HashAlgo, rv2.HashHex)
+	}
+}
+
 func TestRuntimeBackend_UnknownToolRejected(t *testing.T) {
 	b := NewRuntimeBackend("cobol", "https://example.invalid", "", &routeFetcher{})
 	if _, err := b.Load(context.Background()); err == nil {

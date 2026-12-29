@@ -1336,7 +1336,10 @@ func isLikelyNonExecutableConf(name string) bool {
 func isExecutable(name string, mode os.FileMode) bool {
 	if goruntime.GOOS == "windows" {
 		lower := strings.ToLower(name)
-		for _, ext := range []string{".exe", ".bat", ".cmd", ".js", ".cjs", ".mjs"} {
+		// 根目录只认 .exe/.bat/.cmd 为命令入口：.js/.cjs/.mjs 常是库/安装脚本
+		// （如 pnpm 12 包根的 install.js / native-binary.mjs），不应生成同名 shim。
+		// bin/ 子目录仍走 skipExec 宽松语义，yarn.js / pnpm.cjs 这类入口照常收录。
+		for _, ext := range []string{".exe", ".bat", ".cmd"} {
 			if strings.HasSuffix(lower, ext) {
 				return true
 			}

@@ -459,6 +459,32 @@ func TestScanExecutables_SkipsNonExecutablesInBin(t *testing.T) {
 
 // TestScanExecutables_PrefersCmdWithoutDups 验证 bin 下同时存在 mvn / mvn.cmd 两
 // 种形式（Maven zip 实际内容）时，返回结果不会出现两份 execName。
+// TestScanExecutables_IgnoresRootJsNoise 验证根目录下的 .js/.mjs 库文件
+// （pnpm 12 包根的 install.js、native-binary.mjs）不会被当成命令生成 shim；
+// 根目录的 .cmd 启动器（pnpm.cmd 等）仍正常识别。
+func TestScanExecutables_IgnoresRootJsNoise(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"pnpm.cmd", "pnpx.cmd", "pn.cmd", "pnx.cmd", "install.js", "native-binary.mjs", "pnpm", "README.md"} {
+		fp := filepath.Join(dir, name)
+		if err := os.WriteFile(fp, []byte("x"), 0755); err != nil {
+			t.Fatalf("WriteFile %s 失败: %v", fp, err)
+		}
+	}
+	got, err := scanExecutables(dir)
+	if err != nil {
+		t.Fatalf("scanExecutables 失败: %v", err)
+	}
+	sort.Strings(got)
+	if len(got) != 4 {
+		t.Fatalf("scan = %v, want 4 个命令 (pn pnpm pnpx pnx)", got)
+	}
+	for i, want := range []string{"pn", "pnpm", "pnpx", "pnx"} {
+		if got[i] != want {
+			t.Errorf("got[%d]=%q want %q (all=%v)", i, got[i], want, got)
+		}
+	}
+}
+
 func TestScanExecutables_PrefersCmdWithoutDups(t *testing.T) {
 	dir := t.TempDir()
 	binDir := filepath.Join(dir, "bin")
