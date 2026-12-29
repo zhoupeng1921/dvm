@@ -102,6 +102,28 @@ func TestRuntimeBackend_PHPListingParse(t *testing.T) {
 	}
 }
 
+func TestRuntimeBackend_PipLoadCarriesSHA256(t *testing.T) {
+	b := NewRuntimeBackend("pip", "https://pypi.org/pypi", "", &routeFetcher{
+		assets: map[string]string{
+			"/pip/json": `{"releases":{"26.2.1":[{"filename":"pip-26.2.1-py3-none-any.whl","url":"https://files.pythonhosted.org/packages/x/pip-26.2.1-py3-none-any.whl","digests":{"sha256":"71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e"}}]}}`,
+		},
+	})
+	m, err := b.Load(context.Background())
+	if err != nil {
+		t.Fatalf("pip Load: %v", err)
+	}
+	if len(m.Runtimes) != 1 {
+		t.Fatalf("pip 条目应 1 条，got %d", len(m.Runtimes))
+	}
+	rv := m.Runtimes[0]
+	if rv.HashAlgo != "sha256" || rv.HashHex != "71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e" {
+		t.Errorf("pip 实时源哈希缺失或错误: algo=%q hex=%q", rv.HashAlgo, rv.HashHex)
+	}
+	if rv.Archive != "zip" {
+		t.Errorf("wheel 应解压为 zip 归档, got %q", rv.Archive)
+	}
+}
+
 func TestRuntimeBackend_PipFilePick(t *testing.T) {
 	files := []pipReleaseFile{
 		{Filename: "pip-26.2.1-py3-none-any.whl", URL: "https://x/pip.whl"},

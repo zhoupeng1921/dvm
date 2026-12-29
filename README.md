@@ -252,7 +252,7 @@ dvm install pip@26.2
 
 平台说明：
 - **php**：官方仅对 Windows 提供预编译二进制（`downloads.php.net/~windows/releases/`，NTS vs16 x64 zip）；Linux/macOS 官方只有源码包，请使用 registry YAML 配置你自己的预编译镜像。
-- **pip**：官方 PyPI 提供跨平台 wheel（`pypi.org/pypi/pip/json`），安装后建议配合 Python 使用 `python -m pip -V`，或直接调用解压目录下的 `Scripts/pip` / `Scripts/pip.exe`。
+- **pip**：官方 PyPI 提供跨平台 wheel（`pypi.org/pypi/pip/json`，并带 `digests.sha256` 校验）。wheel 解压后只有 `pip/` 包、没有可执行入口（不存在 `Scripts/pip.exe`），安装后请配合 Python 使用 `python -m pip -V`，或将安装目录（`~/.dvm/runtimes/pip/<版本>`）加入 `PYTHONPATH` 后运行 `python -m pip`。
 
 ### Node.js 工具链（node / npm / pnpm / yarn）
 

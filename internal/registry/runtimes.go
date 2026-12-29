@@ -618,12 +618,17 @@ func (b *RuntimeBackend) phpPlatform() (osName, arch, dvmKey string, ok bool) {
 type pipReleaseFile struct {
 	Filename string `json:"filename"`
 	URL      string `json:"url"`
+	// Digests 是 PyPI 给出的文件校验和（digests.sha256 为小写 hex）。
+	// 实时源必须带上它，否则安装时会跳过校验或误用离线 YAML 的哈希。
+	Digests struct {
+		SHA256 string `json:"sha256"`
+	} `json:"digests"`
 }
 
 // loadPip 抓取 {api}/pip/json（PyPI 标准 JSON），
-// 每个稳定版本优先选择 wheel（.whl，zip 归档），否则回退到 tar.gz。
-// wheel 解压后没有顶层可执行文件，Bin 留空由 installer 自动扫描，
-// 使用方式建议 `python -m pip` 或 pip 自带的 Scripts/pip.exe。
+// 每个稳定版本优先选择 wheel（.whl，zip 归档），否则回退到 tar.gz，
+// 并从 digests.sha256 填入校验和。
+// wheel 解压后只有 pip/ 包，没有可执行入口，使用方式建议 `python -m pip -V`。
 func (b *RuntimeBackend) loadPip(ctx context.Context) (*Manifest, error) {
 	metaURL := b.apiBase + "/pip/json"
 	if base := b.downloadBase(); base != strings.TrimRight(b.apiBase, "/") {
@@ -656,10 +661,14 @@ func (b *RuntimeBackend) loadPip(ctx context.Context) (*Manifest, error) {
 		if strings.HasSuffix(f.Filename, ".tar.gz") {
 			archive = "tar.gz"
 		}
+		sha := strings.TrimSpace(f.Digests.SHA256)
 		manifest.Runtimes = append(manifest.Runtimes, RuntimeVersion{
 			Tool:         "pip",
 			Version:      v,
 			URL:          f.URL,
+			SHA256:       sha,
+			HashAlgo:     "sha256",
+			HashHex:      sha,
 			Archive:      archive,
 			Platform:     b.pipPlatform(),
 			ProviderFile: b.providerFile(),

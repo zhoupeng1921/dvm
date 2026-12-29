@@ -81,6 +81,8 @@ func DefaultConfig() *Config {
 				"yarn":   "https://registry.npmjs.org",
 				"pnpm":   "https://registry.npmjs.org",
 				"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
+				"php":    "https://downloads.php.net/~windows",
+				"pip":    "https://pypi.org/pypi",
 			},
 			RuntimeDownload: map[string]string{
 				"uv": "gh-proxy",

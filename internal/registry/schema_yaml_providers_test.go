@@ -84,7 +84,8 @@ func TestRegistryYAMLs_ParseAndFlattenWindows(t *testing.T) {
 				if it.Archive == "" {
 					t.Errorf("Archive 空: %+v", it)
 				}
-				if len(it.Bin) == 0 {
+				// pip 的 wheel 只有 pip/ 包、没有可执行入口，Bin 允许留空（installer 自动扫描兜底）。
+				if tc.file != "pip.yaml" && len(it.Bin) == 0 {
 					t.Errorf("Bin 列表为空 (version=%s)", it.Version)
 				}
 			}
