@@ -13,7 +13,7 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，
 | --- | --- |
 | dvm | 显示帮助信息（命令列表） |
 | dvm help | 同 dvm，显示帮助 |
-| dvm version | 显示 DVM 版本信息 |
+| dvm version | 显示 DVM 版本信息（带 git commit 与构建时间，便于确认当前 dvm.exe 是哪一次构建） |
 | dvm doctor | 检查 DVM 环境健康状态（目录/配置是否就绪） |
 | dvm init | 初始化 ~/.dvm 工作目录（幂等，可重复执行） |
 | dvm list | 列出已安装的运行时 |

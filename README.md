@@ -120,7 +120,7 @@ dvm
 
 ```bash
 dvm version
-# 输出示例：DVM v0.2.0 (commit 758f25b, built 2026-12-30T08:00:00Z)
+# 输出示例：DVM v0.2.0 (commit abc1234, built 2026-12-30T08:00:00Z)
 ```
 
 Gitee 上打开 `dist/dvm-v0.2.0-windows-amd64.zip` 后点「下载」即可：
