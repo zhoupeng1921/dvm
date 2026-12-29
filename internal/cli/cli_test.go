@@ -29,6 +29,26 @@ func findCmdIn(root *cobra.Command, use string) *cobra.Command {
 	return nil
 }
 
+func TestVersionCmd_IncludesBuildInfo(t *testing.T) {
+	origC, origT := GitCommit, BuildTime
+	GitCommit, BuildTime = "abc1234", "2026-12-30T08:00:00Z"
+	defer func() { GitCommit, BuildTime = origC, origT }()
+
+	var buf bytes.Buffer
+	c := findCmd("version")
+	if c == nil {
+		t.Fatal("未找到 version 命令")
+	}
+	c.SetOut(&buf)
+	if err := c.RunE(c, nil); err != nil {
+		t.Fatalf("RunE 失败: %v", err)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "commit abc1234") || !strings.Contains(got, "built 2026-12-30T08:00:00Z") {
+		t.Errorf("输出 %q 未包含 commit/built 信息", got)
+	}
+}
+
 func TestVersionCmd_PrintsVersion(t *testing.T) {
 	orig := Version
 	Version = "v0.2.0"

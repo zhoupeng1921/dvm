@@ -41,11 +41,15 @@ try {
     # ---- 2. version string ----
     if (-not $Version) {
         # Try to read from the binary; fallback to timestamp.
-        try {
-            $vLine = & $srcExe version 2>$null | Select-Object -First 1
-            # e.g. "DVM v0.0.0-20260822-2315"
-            $Version = ($vLine -replace '^DVM\s*', '').Trim()
-        } catch { }
+        $vLine = ""
+        try { $vLine = (& $srcExe version 2>$null | Out-String).Trim() } catch { $vLine = "" }
+        # e.g. "DVM v0.2.0 (commit abc1234, built 2026-12-30T08:00:00Z)" -> 只取版本号 v0.2.0
+        if ($vLine) {
+            $parts = $vLine.Trim() -split '\s+'
+            if ($parts.Count -ge 2 -and $parts[0] -eq 'DVM') {
+                $Version = $parts[1]
+            }
+        }
         if (-not $Version) { $Version = "v0.0.0-" + (Get-Date -Format "yyyyMMdd-HHmm") }
     }
 

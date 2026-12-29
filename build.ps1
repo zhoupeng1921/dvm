@@ -129,8 +129,15 @@ try {
     # Normalize to v-prefixed version.
     if (-not $Version.StartsWith("v")) { $Version = "v" + $Version }
     $ldPath = "gitee.com/zhoushouyi/dvm/internal/cli.Version"
-    $ldflags = "-X " + $ldPath + "=" + $Version
-    Write-Host ("==> Version = " + $Version + "  (ldflags: -X " + $ldPath + "=...)") -ForegroundColor Cyan
+    # 追加 git 短 hash 与 UTC 构建时间，便于 `dvm version` 确认当前 dvm.exe 是哪一次构建
+    $gitCommit = ""
+    try {
+        # 用 Out-String 收集输出（不能 Select-Object -First 1，管道提前关闭会让 git 退出码非 0）
+        $gitCommit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Out-String).Trim()
+    } catch { $gitCommit = "" }
+    $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $ldflags = "-X " + $ldPath + "=" + $Version + " -X gitee.com/zhoushouyi/dvm/internal/cli.GitCommit=" + $gitCommit + " -X gitee.com/zhoushouyi/dvm/internal/cli.BuildTime=" + $buildTime
+    Write-Host ("==> Version = " + $Version + "  commit = " + $gitCommit + "  built = " + $buildTime) -ForegroundColor Cyan
 
     # ---- stage 1: go test / audit (optional) ----
     $stageIdx = 0

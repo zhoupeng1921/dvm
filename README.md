@@ -116,6 +116,13 @@ dvm
 
 - [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
 
+换机 / 替换 `dvm.exe` 后想确认拿到的确实是新构建，先跑一下版本检查命令（版本号相同也能靠 commit 与构建时间区分）：
+
+```bash
+dvm version
+# 输出示例：DVM v0.2.0 (commit 758f25b, built 2026-12-30T08:00:00Z)
+```
+
 Gitee 上打开 `dist/dvm-v0.2.0-windows-amd64.zip` 后点「下载」即可：
 
 ![Gitee 直接下载发布包](gitee-download.png)
@@ -148,7 +155,7 @@ Windows 命令行实测截图（`dvm list` / `dvm use` / `dvm search`）：
 
 ```bash
 dvm help                 # 显示帮助信息（或直接运行 dvm）
-dvm version              # 显示 DVM 版本信息
+dvm version              # 显示 DVM 版本号 + git commit + 构建时间（确认当前 dvm.exe 是哪次构建，替换新包后可先跑它）
 dvm doctor               # 检查环境健康状态（有问题先执行 dvm init）
 dvm init                 # 初始化 ~/.dvm 工作目录（幂等，可重复执行）
 dvm list                 # 列出已安装的运行时

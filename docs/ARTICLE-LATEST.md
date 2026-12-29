@@ -86,6 +86,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 
 ```bash
 # 基础
+dvm version                 # 查看版本号 + commit + 构建时间（确认部署的是哪一次构建）
 dvm init                    # 初始化 ~/.dvm（幂等）
 dvm doctor                  # 环境检查
 dvm list                    # 已安装版本（* 表示当前激活）
