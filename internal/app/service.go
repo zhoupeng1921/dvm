@@ -117,6 +117,8 @@ type Service struct {
 	registry registry.Client
 	// installerFactory 非空时用于构造 installer（测试注入 fake）；为空时走真实组装。
 	installerFactory func(p system.DvmPaths, reg registry.Client) installer.Installer
+	// cmdRunner 用于真实版本探测执行命令（测试注入 fake）；为空时用真实 exec。
+	cmdRunner versionCmdRunner
 }
 
 // buildInstaller 构造本次调用使用的 installer 实例。

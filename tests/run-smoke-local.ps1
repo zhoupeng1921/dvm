@@ -289,6 +289,12 @@ try {
         Assert-Contains "maven 下载源仅 official" $resp.Body '"official"'
         Assert-NotContains "maven 无 tuna 选项" $resp.Body "tuna"
 
+        # 真实版本核对：直接执行已安装 maven 的 fake mvn.cmd（输出 fake mvn 3.9.16 -v）
+        $resp = Http-Get ($base + "/api/realversions") $hdr
+        Assert-True "真实版本核对返回 200" ($resp.Status -eq 200) ("status=" + $resp.Status)
+        Assert-Contains "真实版本含 mvn -v 命令" $resp.Body '"command":"mvn -v"'
+        Assert-Contains "真实版本输出 fake mvn" $resp.Body "fake mvn"
+
         $resp = Http-Get ($base + "/api/nosuch") $hdr
         Assert-True "未知路径返回 404" ($resp.Status -eq 404) ("status=" + $resp.Status)
 

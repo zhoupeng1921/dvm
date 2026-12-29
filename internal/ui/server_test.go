@@ -66,6 +66,17 @@ type fakeBackend struct {
 	updateProgress []string
 	lastUpdateSpec string
 	lastUpdateForce bool
+
+	// 真实版本核对
+	realVersions    []app.RealVersion
+	realVersionsErr error
+}
+
+func (f *fakeBackend) RealVersions(_ context.Context) ([]app.RealVersion, error) {
+	if f.realVersionsErr != nil {
+		return nil, f.realVersionsErr
+	}
+	return f.realVersions, nil
 }
 
 func (f *fakeBackend) Doctor() (*app.DoctorReport, error) {
@@ -915,6 +926,42 @@ func TestUpdateEndpointSSE(t *testing.T) {
 	rec = do(t, h, http.MethodGet, "/api/update", "", testToken, "127.0.0.1:7777")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET status = %d, want 405", rec.Code)
+	}
+}
+
+func TestRealVersionsEndpoint(t *testing.T) {
+	fb := &fakeBackend{realVersions: []app.RealVersion{
+		{Tool: "jdk", Version: "21.0.10", Active: true, Command: "java -version", Output: "openjdk version \"21.0.10\"", OK: true},
+		{Tool: "maven", Version: "3.9.16", Active: true, Command: "mvn -v", Output: "Apache Maven 3.9.16", OK: true},
+	}}
+	h := NewServer(fb, testToken).Handler()
+
+	rec := do(t, h, http.MethodGet, "/api/realversions", "", testToken, "127.0.0.1:7777")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/realversions = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"tool":"jdk"`, `"command":"java -version"`, "openjdk version", `"command":"mvn -v"`, "Apache Maven 3.9.16"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("响应缺少 %q: %s", want, body)
+		}
+	}
+
+	// 未授权 / 错方法
+	rec = do(t, h, http.MethodGet, "/api/realversions", "", "", "127.0.0.1:7777")
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("无 token status = %d, want 401", rec.Code)
+	}
+	rec = do(t, h, http.MethodPost, "/api/realversions", "{}", testToken, "127.0.0.1:7777")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST status = %d, want 405", rec.Code)
+	}
+
+	// 后端错误 → 500
+	h2 := NewServer(&fakeBackend{realVersionsErr: errors.New("boom")}, testToken).Handler()
+	rec = do(t, h2, http.MethodGet, "/api/realversions", "", testToken, "127.0.0.1:7777")
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("后端报错 status = %d, want 500", rec.Code)
 	}
 }
 

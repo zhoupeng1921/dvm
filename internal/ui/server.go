@@ -51,6 +51,7 @@ type Backend interface {
 	Prune(ctx context.Context, tool string, all bool, keep int, apply bool, progress func(line string)) (*app.PruneReport, error)
 	UpdateCheck(ctx context.Context, tool string) (*app.UpdateCheckReport, error)
 	Update(ctx context.Context, spec string, force bool, progress func(line string)) (*app.UpdateResult, error)
+	RealVersions(ctx context.Context) ([]app.RealVersion, error)
 }
 
 // Server 处理 UI 的 HTTP 请求。
@@ -98,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/prune", s.handlePrune)
 	mux.HandleFunc("/api/update/check", s.handleUpdateCheck)
 	mux.HandleFunc("/api/update", s.handleUpdate)
+	// 真实版本核对：直接执行 java -version / mvn -v / go version 等
+	mux.HandleFunc("/api/realversions", s.handleRealVersions)
 	return s.guard(mux)
 }
 
@@ -150,6 +153,27 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ov)
+}
+
+// handleRealVersions 探测各已安装工具的真实版本（java -version / mvn -v / go version 等）。
+//
+//	GET /api/realversions → {"items": [{tool, version, active, command, output, ok, error}]}
+func (s *Server) handleRealVersions(w http.ResponseWriter, r *http.Request) {
+	if !s.beginAPI(w, r, http.MethodGet) {
+		return
+	}
+	// mvn -v 等命令需要启动 JVM，给足超时（内部每个命令还有各自 timeout）。
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	items, err := s.backend.RealVersions(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if items == nil {
+		items = []app.RealVersion{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (s *Server) handleUse(w http.ResponseWriter, r *http.Request) {

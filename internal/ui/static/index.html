@@ -147,6 +147,25 @@
   }
   /* 卡片不允许被 flex 压缩，高度不够时由外层滚动而不是压扁卡片 */
   .tool-card { flex: 0 0 auto; }
+
+  /* ---------- 真实版本核对（java -version / mvn -v / go version 等） ---------- */
+  .realver-box {
+    flex: 0 0 auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel-2); padding: 10px 12px;
+  }
+  .realver-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .realver-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .realver-title span { font-size: 11.5px; color: var(--dim); font-weight: 400; margin-left: 6px; }
+  .realver-head .ghost { margin-left: auto; padding: 3px 10px; font-size: 11.5px; }
+  .realver-body { max-height: 148px; overflow: auto; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 4px 0; border-bottom: 1px dashed rgba(255, 255, 255, .05); }
+  .rv-row:last-child { border-bottom: 0; }
+  .rv-tool { font-weight: 600; color: #cfe0ff; min-width: 46px; }
+  .rv-cmd { font-family: ui-monospace, Consolas, monospace; color: var(--muted); background: rgba(255, 255, 255, .05); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .rv-out { font-family: ui-monospace, Consolas, monospace; color: #9fb0c7; word-break: break-all; flex: 1 1 100%; }
+  .rv-out.err { color: #fca5a5; }
+  .realver-body::-webkit-scrollbar { width: 8px; height: 8px; }
+  .realver-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .24); border-radius: 8px; }
   .tools-scroll::-webkit-scrollbar, #log::-webkit-scrollbar, #maint-log::-webkit-scrollbar, .maint-body::-webkit-scrollbar { width: 10px; height: 10px; }
   .tools-scroll::-webkit-scrollbar-thumb, #log::-webkit-scrollbar-thumb, #maint-log::-webkit-scrollbar-thumb, .maint-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .26); border-radius: 8px; }
   .tools-scroll::-webkit-scrollbar-thumb:hover, #log::-webkit-scrollbar-thumb:hover, #maint-log::-webkit-scrollbar-thumb:hover, .maint-body::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .4); }
@@ -364,6 +383,13 @@
       <button class="ghost" id="refresh-btn" title="重新扫描 runtimes 目录">刷新</button>
     </div>
     <div id="tools" class="tools-scroll"><div class="empty">加载中…</div></div>
+    <div class="realver-box">
+      <div class="realver-head">
+        <span class="realver-title">真实版本核对<span>实际执行 java -version / mvn -v / go version …</span></span>
+        <button class="ghost" id="realver-btn" title="重新执行版本检查命令">检查</button>
+      </div>
+      <div id="realver-body" class="realver-body"><span class="muted">加载中…</span></div>
+    </div>
     <div id="status"></div>
   </section>
 
@@ -625,6 +651,8 @@
     try {
       const ov = await api('/api/overview');
       renderOverview(ov);
+      // 每次刷新（含切换/安装/移除后）都重新探测真实版本，不阻塞首屏
+      loadRealVersions();
       // state.json 自愈提示：激活版本目录已不存在，后端已自动清除该激活项
       if (Array.isArray(ov.fixes) && ov.fixes.length) {
         for (const fx of ov.fixes) {
@@ -633,6 +661,37 @@
       }
     } catch (e) {
       $('tools').innerHTML = '<div class="empty">加载失败：' + esc(e.message) + '</div>';
+    }
+  }
+
+  // ---------- 真实版本核对 ----------
+  let realVerLoading = false;
+  async function loadRealVersions() {
+    if (realVerLoading) return;
+    realVerLoading = true;
+    const box = $('realver-body');
+    box.innerHTML = '<span class="muted">正在执行 java -version / mvn -v / go version …</span>';
+    try {
+      const res = await api('/api/realversions', {}, 45000);
+      const items = res.items || [];
+      if (!items.length) {
+        box.innerHTML = '<span class="muted">暂无可探测的已安装工具（支持 jdk / maven / go / node / python / php）</span>';
+        return;
+      }
+      box.innerHTML = items.map((it) => {
+        const out = it.ok ? (it.output || '') : ('失败: ' + (it.error || '未知错误'));
+        const tip = (it.command || '') + '（DVM 版本 ' + it.version + (it.active ? '，当前激活' : '') + '）';
+        return `<div class="rv-row">
+          <span class="rv-tool">${esc(it.tool)}</span>
+          <code class="rv-cmd" title="${esc(tip)}">${esc(it.command || '')}</code>
+          <span class="pill">${esc(it.version)}${it.active ? ' · 激活' : ''}</span>
+          <span class="rv-out${it.ok ? '' : ' err'}" title="${esc(out)}">${esc(out)}</span>
+        </div>`;
+      }).join('');
+    } catch (e) {
+      box.innerHTML = '<span class="muted">真实版本检查失败: ' + esc(e.message) + '</span>';
+    } finally {
+      realVerLoading = false;
     }
   }
 
@@ -1204,6 +1263,7 @@
     }
   });
 
+  $('realver-btn').addEventListener('click', loadRealVersions);
   $('install-btn').addEventListener('click', install);
   $('refresh-btn').addEventListener('click', () => refresh());
   $('filter').addEventListener('input', (e) => { state.filter = e.target.value; renderTools(); });
