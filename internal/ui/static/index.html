@@ -34,76 +34,76 @@
       var(--bg);
     color: var(--text);
     font-family: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-    font-size: 14px;
-    line-height: 1.55;
+    font-size: 13px;
+    line-height: 1.5;
     min-height: 100vh;
-    padding: 26px clamp(16px, 3vw, 40px) 60px;
+    padding: 10px clamp(12px, 2vw, 22px) 18px;
     -webkit-font-smoothing: antialiased;
   }
   .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 
-  /* ---------- 顶栏 ---------- */
-  .topbar { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
-  .brand { display: flex; align-items: center; gap: 12px; }
+  /* ---------- 顶栏（紧凑单行） ---------- */
+  .topbar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .brand { display: flex; align-items: center; gap: 9px; }
   .logo {
-    width: 38px; height: 38px; border-radius: 11px;
+    width: 28px; height: 28px; border-radius: 8px;
     display: grid; place-items: center;
     background: linear-gradient(140deg, var(--accent), var(--accent-2));
-    box-shadow: 0 6px 22px rgba(91, 140, 255, .35);
+    box-shadow: 0 4px 14px rgba(91, 140, 255, .32);
   }
-  .brand h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
-  .brand .sub { font-size: 12px; color: var(--muted); }
+  .logo svg { width: 15px; height: 15px; }
+  .brand h1 { font-size: 14px; margin: 0; font-weight: 650; letter-spacing: .2px; line-height: 1.2; }
+  .brand .sub { font-size: 10.5px; color: var(--dim); line-height: 1.2; }
   .topbar .spacer { flex: 1; }
   .path-chip {
-    display: inline-flex; align-items: center; gap: 8px;
+    display: inline-flex; align-items: center; gap: 6px;
     background: var(--panel-2); border: 1px solid var(--line);
-    border-radius: 999px; padding: 5px 12px;
-    font-size: 12px; color: var(--muted); max-width: 46vw;
+    border-radius: 999px; padding: 3px 10px;
+    font-size: 11.5px; color: var(--muted); max-width: 46vw;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .path-chip b { color: var(--text); font-weight: 500; }
 
-  /* ---------- 统计卡 ---------- */
-  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+  /* ---------- 统计条（紧凑行内胶囊，替代大卡片） ---------- */
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .stat {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 14px 16px;
-    backdrop-filter: blur(12px);
+    display: inline-flex; align-items: baseline; gap: 5px;
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 999px; padding: 2px 10px;
   }
-  .stat .label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  .stat .value { font-size: 24px; font-weight: 650; margin-top: 4px; letter-spacing: .5px; }
-  .stat .value small { font-size: 12px; color: var(--dim); font-weight: 400; margin-left: 4px; }
+  .stat .label { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .stat .value { font-size: 13px; font-weight: 650; letter-spacing: .2px; }
+  .stat .value small { font-size: 11px; color: var(--dim); font-weight: 400; margin-left: 3px; }
 
   /* ---------- 主布局 ---------- */
-  .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
   @media (max-width: 1020px) {
     .layout { grid-template-columns: minmax(0, 1fr); }
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .panel {
     background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 18px;
+    border-radius: var(--radius); padding: 12px 14px;
     backdrop-filter: blur(14px);
     box-shadow: 0 22px 60px -34px rgba(0, 0, 0, .9);
     display: flex; flex-direction: column; min-height: 0;
   }
   /* 面板是 flex 列：固定内容区的子项一律禁止收缩，避免面板等高时被压扁重叠 */
   .panel-head, .form-row, .hint, .chips, .progress-wrap, #status { flex: 0 0 auto; }
-  .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-  .panel-title { font-size: 14px; font-weight: 600; letter-spacing: .3px; }
-  .panel-title span { color: var(--dim); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .panel-title { font-size: 13px; font-weight: 600; letter-spacing: .3px; }
+  .panel-title span { color: var(--dim); font-weight: 400; font-size: 11.5px; margin-left: 6px; }
   .panel-head .spacer { flex: 1; }
   .muted { color: var(--muted); }
   .empty {
-    text-align: center; color: var(--muted); padding: 34px 10px;
-    border: 1px dashed var(--line-strong); border-radius: 12px; font-size: 13px;
+    text-align: center; color: var(--muted); padding: 22px 10px;
+    border: 1px dashed var(--line-strong); border-radius: 10px; font-size: 12.5px;
   }
 
   /* ---------- 输入与按钮 ---------- */
   input, select {
     background: rgba(255, 255, 255, .04); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px;
-    padding: 9px 12px; font-size: 13px; outline: none;
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 9px; font-size: 12.5px; outline: none;
     transition: border-color .15s, box-shadow .15s, background .15s;
     width: 100%;
   }
@@ -115,9 +115,9 @@
   }
   select option { background: #141821; color: var(--text); }
   button {
-    font-family: inherit; font-size: 13px; cursor: pointer;
-    border-radius: 10px; border: 1px solid transparent;
-    padding: 9px 16px; color: #fff;
+    font-family: inherit; font-size: 12.5px; cursor: pointer;
+    border-radius: 8px; border: 1px solid transparent;
+    padding: 6px 13px; color: #fff;
     background: linear-gradient(140deg, var(--accent), var(--accent-2));
     transition: transform .12s, filter .15s, box-shadow .15s;
     box-shadow: 0 8px 22px -12px rgba(91, 140, 255, .9);
@@ -127,7 +127,7 @@
   button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
   button.ghost {
     background: transparent; color: var(--muted); border: 1px solid var(--line);
-    box-shadow: none; padding: 6px 12px; font-size: 12px;
+    box-shadow: none; padding: 4px 10px; font-size: 11.5px;
   }
   button.ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); transform: none; }
   button.danger { background: linear-gradient(140deg, #f87171, #ef4444); box-shadow: 0 8px 22px -12px rgba(248, 113, 113, .9); }
@@ -135,14 +135,14 @@
   .btn-group { display: flex; align-items: center; gap: 8px; }
   button.ghost-danger {
     background: transparent; color: var(--err);
-    border: 1px solid rgba(248, 113, 113, .45); box-shadow: none; padding: 9px 14px;
+    border: 1px solid rgba(248, 113, 113, .45); box-shadow: none; padding: 6px 11px;
   }
   button.ghost-danger:hover:not(:disabled) { background: rgba(248, 113, 113, .12); border-color: var(--err); transform: none; }
 
   /* ---------- 工具卡片 ---------- */
   .tools-scroll {
-    display: flex; flex-direction: column; gap: 12px;
-    flex: 1 1 auto; max-height: 66vh; min-height: 0;
+    display: flex; flex-direction: column; gap: 8px;
+    flex: 1 1 auto; max-height: 62vh; min-height: 0;
     overflow: auto; padding-right: 4px;
   }
   /* 卡片不允许被 flex 压缩，高度不够时由外层滚动而不是压扁卡片 */
@@ -150,12 +150,12 @@
 
   /* ---------- 工具卡片内的真实版本行（java -version / mvn -v / go version 实际输出） ---------- */
   .rv-line {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    margin: 0 0 12px; padding: 8px 10px; border-radius: 10px;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin: 0 0 8px; padding: 5px 8px; border-radius: 8px;
     background: rgba(56, 189, 248, .10); border: 1px solid rgba(125, 211, 252, .32);
-    font-size: 13px; line-height: 1.55; color: #eef5ff;
+    font-size: 12.5px; line-height: 1.45; color: #eef5ff;
   }
-  .rv-label { font-weight: 700; font-size: 12px; color: #7dd3fc; white-space: nowrap; letter-spacing: .02em; }
+  .rv-label { font-weight: 700; font-size: 11.5px; color: #7dd3fc; white-space: nowrap; letter-spacing: .02em; }
   .rv-cmd {
     font-family: ui-monospace, Consolas, monospace; font-weight: 600; font-size: 12.5px;
     color: #d6efff; background: rgba(125, 211, 252, .22); border: 1px solid rgba(125, 211, 252, .45);
@@ -172,11 +172,11 @@
   .tools-scroll::-webkit-scrollbar-track, #log::-webkit-scrollbar-track, #maint-log::-webkit-scrollbar-track, .maint-body::-webkit-scrollbar-track { background: rgba(255, 255, 255, .04); border-radius: 8px; }
   .tool-card {
     background: var(--panel-2); border: 1px solid var(--line);
-    border-radius: 12px; padding: 12px 14px;
+    border-radius: 10px; padding: 8px 10px;
     transition: border-color .18s, background .18s;
   }
   .tool-card:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, .05); }
-  .tool-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .tool-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
   .tool-icon {
     width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
     font-size: 12px; font-weight: 700; color: #cfe0ff;
@@ -192,10 +192,10 @@
   .dot { width: 6px; height: 6px; border-radius: 50%; background: #0c1a12; animation: pulse 1.8s infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 
-  .versions { display: flex; flex-direction: column; gap: 6px; }
+  .versions { display: flex; flex-direction: column; gap: 4px; }
   .ver {
-    display: flex; align-items: center; gap: 10px;
-    padding: 7px 10px; border-radius: 10px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 9px; border-radius: 8px;
     background: rgba(0, 0, 0, .22); border: 1px solid transparent;
     transition: border-color .15s, background .15s;
   }
@@ -219,12 +219,12 @@
   /* ---------- 安装面板 ---------- */
   .form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
   @media (max-width: 560px) { .form-row { grid-template-columns: 1fr; } }
-  .hint { margin-top: 9px; font-size: 12px; color: var(--muted); min-height: 17px; }
-  .mirror-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex: 0 0 auto; }
-  .mirror-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .mirror-row select { max-width: 250px; padding: 5px 28px 5px 10px; font-size: 12px; }
-  .mirror-hint { font-size: 12px; color: var(--dim); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .hint { margin-top: 5px; font-size: 11.5px; color: var(--muted); min-height: 14px; }
+  .mirror-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex: 0 0 auto; }
+  .mirror-label { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .mirror-row select { max-width: 250px; padding: 4px 26px 4px 9px; font-size: 11.5px; }
+  .mirror-hint { font-size: 11.5px; color: var(--dim); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
   .chip {
     background: rgba(255, 255, 255, .04); border: 1px solid var(--line);
     border-radius: 999px; padding: 2px 10px; cursor: pointer;
@@ -233,30 +233,30 @@
   }
   .chip:hover { border-color: var(--accent); color: var(--text); background: rgba(91, 140, 255, .12); }
 
-  .progress-wrap { margin-top: 14px; display: none; }
+  .progress-wrap { margin-top: 8px; display: none; }
   .progress-track { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
   .progress-bar { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .25s ease; }
   .progress-bar.ok { background: linear-gradient(90deg, #34d399, #10b981); }
   .progress-bar.err { background: linear-gradient(90deg, #f87171, #ef4444); }
 
   .terminal {
-    margin-top: 14px; border: 1px solid var(--line); border-radius: 12px;
+    margin-top: 8px; border: 1px solid var(--line); border-radius: 10px;
     overflow: hidden; background: #05070a;
-    display: flex; flex-direction: column; flex: 1; min-height: 190px;
+    display: flex; flex-direction: column; flex: 1; min-height: 150px;
     /* 限制日志终端最大高度，内容超出时在 #log 内部滚动（而不是把整个面板撑高） */
     max-height: 48vh;
   }
   .terminal-bar {
-    display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+    display: flex; align-items: center; gap: 5px; padding: 4px 9px;
     background: rgba(255, 255, 255, .035); border-bottom: 1px solid var(--line);
   }
   .terminal-bar i { width: 9px; height: 9px; border-radius: 50%; display: block; }
   .terminal-bar .r { background: #f87171; } .terminal-bar .y { background: #fbbf24; } .terminal-bar .g { background: #34d399; }
   .terminal-bar span { margin-left: 6px; font-size: 11px; color: var(--dim); letter-spacing: .4px; }
   #log {
-    flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px;
-    font-family: ui-monospace, Consolas, monospace; font-size: 12px;
-    line-height: 1.65; color: #9fb0c7; white-space: pre-wrap; word-break: break-word;
+    flex: 1 1 auto; min-height: 0; overflow: auto; padding: 7px 10px;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+    line-height: 1.5; color: #9fb0c7; white-space: pre-wrap; word-break: break-word;
     scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) rgba(255, 255, 255, .04);
   }
   .log-line.ok { color: #6ee7b7; }
@@ -264,17 +264,22 @@
   .log-line.pct { color: #93c5fd; }
   .log-line.dim { color: var(--dim); }
 
-  #status { margin-top: 12px; font-size: 13px; min-height: 18px; }
+  #status { margin-top: 6px; font-size: 12px; min-height: 14px; }
   #status.ok { color: var(--ok); }
   #status.err { color: var(--err); }
 
-  /* ---------- 维护中心 ---------- */
-  .maint-panel { margin-top: 18px; }
-  .maint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  /* ---------- 维护中心（默认折叠，减少首屏占用） ---------- */
+  details.maint-panel { display: block; margin-top: 10px; }
+  summary.maint-summary { list-style: none; margin-bottom: 0; cursor: pointer; user-select: none; }
+  summary.maint-summary::-webkit-details-marker { display: none; }
+  summary.maint-summary .maint-toggle { margin-left: auto; font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; }
+  summary.maint-summary:hover .maint-toggle { color: var(--text); border-color: var(--line-strong); }
+  details.maint-panel[open] summary.maint-summary { margin-bottom: 10px; }
+  .maint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 1020px) { .maint-grid { grid-template-columns: minmax(0, 1fr); } }
   .maint-card {
-    background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
-    padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-height: 150px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 132px;
   }
   .maint-card .card-head { display: flex; align-items: center; gap: 10px; }
   .maint-card .card-head .spacer { flex: 1; }
@@ -421,10 +426,11 @@
   </section>
 </div>
 
-<section class="panel maint-panel">
-  <div class="panel-head">
-    <div class="panel-title">维护中心<span>环境诊断 · 更新 · 旧版本与缓存清理（清理类操作先预览再确认）</span></div>
-  </div>
+<details class="panel maint-panel" id="maint-panel">
+  <summary class="panel-head maint-summary">
+    <div class="panel-title">维护中心<span>doctor · update · prune · clean</span></div>
+    <span class="maint-toggle">展开 ▾</span>
+  </summary>
   <div class="maint-grid">
     <div class="maint-card">
       <div class="card-head">
@@ -432,7 +438,7 @@
         <div class="spacer"></div>
         <button class="ghost" id="doctor-btn">运行诊断</button>
       </div>
-      <div id="doctor-result" class="maint-body muted">检查 ~/.dvm 工作目录与 config.toml 是否完整</div>
+      <div id="doctor-result" class="maint-body muted">检查 ~/.dvm 目录与 config.toml</div>
     </div>
 
     <div class="maint-card">
@@ -441,7 +447,7 @@
         <div class="spacer"></div>
         <button class="ghost" id="update-check-btn">检查可升级</button>
       </div>
-      <div id="update-result" class="maint-body muted">扫描已安装工具，对比 registry 中的最新版本</div>
+      <div id="update-result" class="maint-body muted">对比 registry 检查可升级版本</div>
       <div class="maint-form">
         <input id="update-spec" placeholder="工具或 工具@版本，如 jdk / maven@3.9.16" autocomplete="off">
         <label class="chk"><input type="checkbox" id="update-force"> 强制重装</label>
@@ -461,7 +467,7 @@
         <button class="ghost" id="prune-preview-btn">预览</button>
         <button class="danger" id="prune-apply-btn" hidden>确认清理</button>
       </div>
-      <div id="prune-result" class="maint-body muted">默认每个工具保留最新 2 个版本，其余旧版本可被清理</div>
+      <div id="prune-result" class="maint-body muted">每个工具保留最新 2 个版本，其余可清理</div>
     </div>
 
     <div class="maint-card">
@@ -479,7 +485,7 @@
         <button class="ghost" id="clean-preview-btn">预览</button>
         <button class="danger" id="clean-apply-btn" hidden>确认清理</button>
       </div>
-      <div id="clean-result" class="maint-body muted">默认只预览，确认后才会真正删除</div>
+      <div id="clean-result" class="maint-body muted">先预览，确认后才真正删除</div>
     </div>
   </div>
 
@@ -490,7 +496,7 @@
     </div>
     <div id="maint-log"></div>
   </div>
-</section>
+</details>
 
 <div id="toasts"></div>
 
@@ -1250,6 +1256,14 @@
     }
   });
 
+  // 维护中心折叠状态切换按钮文案
+  const maintPanel = $('maint-panel');
+  if (maintPanel) {
+    maintPanel.addEventListener('toggle', () => {
+      const t = maintPanel.querySelector('.maint-toggle');
+      if (t) t.textContent = maintPanel.open ? '收起 ▴' : '展开 ▾';
+    });
+  }
   $('realver-btn').addEventListener('click', loadRealVersions);
   $('install-btn').addEventListener('click', install);
   $('refresh-btn').addEventListener('click', () => refresh());
