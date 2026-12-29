@@ -43,7 +43,7 @@
   .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 
   /* ---------- 顶栏（紧凑单行） ---------- */
-  .topbar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .topbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
   .brand { display: flex; align-items: center; gap: 9px; }
   .logo {
     width: 28px; height: 28px; border-radius: 8px;
@@ -54,7 +54,7 @@
   .logo svg { width: 15px; height: 15px; }
   .brand h1 { font-size: 14px; margin: 0; font-weight: 650; letter-spacing: .2px; line-height: 1.2; }
   .brand .sub { font-size: 10.5px; color: var(--dim); line-height: 1.2; }
-  .topbar .spacer { flex: 1; }
+  .topbar .spacer { flex: 0 0 auto; width: 4px; }
   .path-chip {
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--panel-2); border: 1px solid var(--line);
@@ -65,7 +65,7 @@
   .path-chip b { color: var(--text); font-weight: 500; }
 
   /* ---------- 统计条（紧凑行内胶囊，替代大卡片） ---------- */
-  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
   .stat {
     display: inline-flex; align-items: baseline; gap: 5px;
     background: var(--panel-2); border: 1px solid var(--line);
