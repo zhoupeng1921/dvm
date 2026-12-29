@@ -675,8 +675,11 @@
       opt.textContent = tool;
       select.appendChild(opt);
     }
+    const prevTool = select.value;
     select.value = tool;
     if (remember !== false) { try { localStorage.setItem(TOOL_KEY, tool); } catch (e) {} }
+    // 切换工具时清空版本输入框：避免上一个工具填的版本号（如 go 的 1.24.6）被带到新工具里触发“未找到”错误
+    if (prevTool && prevTool !== tool) { $('version-input').value = ''; }
     loadToolVersions(tool);
     loadMirror(tool);
   }
