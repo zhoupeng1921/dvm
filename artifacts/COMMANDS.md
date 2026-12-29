@@ -21,6 +21,24 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，
 | dvm env [--shell bash|zsh|powershell] | 输出将 ~/.dvm/shims 加入 PATH 的片段 |
 | dvm ui [--addr 127.0.0.1:port] [--no-open] | 启动本地 Web 界面（只监听回环地址，启动链接自带 token）：查看已安装版本、一键切换、移除版本、搜索并安装（SSE 实时进度，可随时「取消安装」中断下载）、按工具选择下载源（下拉框写入 config.toml，等同 `dvm <tool> download`；镜像下载失败会自动回退官方源）；页面下半部分「维护中心」等价提供 doctor 环境诊断、update 检查可升级 / 升级 / 强制重装、prune 清理旧版本与 clean 清理缓存/文件（清理类操作先预览、确认后才真正删除） |
 
+### 检查当前各工具真实版本（jdk / maven / go 等）
+
+先看 DVM 记录的激活版本，再看 shim 实际路由到的真实程序：
+
+    dvm list                 # 所有已安装版本（* 标记当前激活）
+    dvm current jdk          # 当前激活版本（可换成 maven / go / node / python / php / pnpm / yarn）
+    dvm shim list            # 已生成 shim 的工具
+    java -version            # jdk（javac -version）
+    mvn -v                   # maven（首行同时显示所用 Java 版本）
+    go version               # go
+    node -v                  # node（npm -v）
+    python --version         # python
+    php -v                   # php
+    pnpm -v                  # pnpm（yarn -v 同理）
+
+如显示系统旧版本：用 `dvm env --shell powershell`（或 bash/zsh）确认 ~/.dvm/shims 在 PATH 最前；
+Windows 下 `where java` / `Get-Command java` 应命中的是 `~/.dvm\shims\java.exe`。
+
 ## 二、安装 / 升级 / 卸载
 
 | 命令 | 说明 |

@@ -163,6 +163,32 @@ dvm current [tool]       # 显示激活版本，如 dvm current jdk（适合脚�
 dvm env --shell bash     # 输出将 shims 加入 PATH 的片段（bash/zsh/powershell）
 ```
 
+#### 检查当前各工具真实版本（jdk / maven / go 等）
+
+分两层核对：先看 DVM 记录的已安装 / 激活版本，再看经由 shim 实际生效的版本（建议两步都跑一遍）：
+
+```bash
+# 1) DVM 层面：已安装了什么、当前激活哪个
+dvm list                 # 所有已安装版本（* 标记当前激活）
+dvm current jdk          # 当前激活的 jdk 版本（可换成 maven / go / node / python / php / pnpm / yarn）
+dvm shim list            # 已生成 shim 的工具
+
+# 2) 实际生效版本：通过 ~/.dvm/shims 路由到的真实程序
+java -version            # jdk（javac -version 一并确认）
+mvn -v                   # maven（首行同时显示所用的 Java 版本，可顺手确认 JAVA_HOME 是否走了 shim）
+go version               # go
+node -v                  # node（npm -v 一并确认）
+python --version         # python
+php -v                   # php
+pnpm -v                  # pnpm
+yarn -v                  # yarn
+```
+
+> 若 `java -version` / `mvn -v` / `go version` 显示的还是系统旧版本，说明 `~/.dvm/shims` 没有排在 PATH 最前面：
+> 用 `dvm env --shell powershell`（或 bash / zsh）查看应加入的 PATH 片段；
+> Windows 下可用 `where java`（PowerShell：`Get-Command java`）确认实际命中的是 `~/.dvm\shims\java.exe`。
+> 若 `dvm current jdk` 显示已激活但命令找不到目录，启动一次 `dvm ui` 或重新 `dvm use jdk@<版本>` 即可自愈/重建 shim。
+
 #### 安装 / 升级 / 卸载
 
 ```bash

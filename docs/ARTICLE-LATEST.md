@@ -90,8 +90,17 @@ dvm version                 # 查看版本号 + commit + 构建时间（确认�
 dvm init                    # 初始化 ~/.dvm（幂等）
 dvm doctor                  # 环境检查
 dvm list                    # 已安装版本（* 表示当前激活）
-dvm current [tool]          # 当前激活版本
+dvm current [tool]          # 当前激活版本，如 dvm current jdk / maven / go
 dvm env --shell powershell  # 输出把 shims 加入 PATH 的片段
+
+# 检查各工具真实生效版本（shim 路由后实际跑的程序）
+java -version               # jdk
+mvn -v                      # maven（首行也会显示所用的 Java 版本）
+go version                  # go
+node -v                     # node（npm -v）
+python --version            # python
+php -v                      # php
+pnpm -v                     # pnpm（yarn -v 同理）
 
 # 安装 / 切换 / 卸载
 dvm search jdk 21           # 查询可用版本
