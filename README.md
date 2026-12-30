@@ -5,10 +5,11 @@
 ## 最简单的用法（3 步）
 
 1. **下载安装包**：[dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip)（Gitee 打开后点「下载」，约 7.4 MB）
-2. **解压后双击 `install.bat`**：自动把安装目录与 `~/.dvm\shims` 写入用户 PATH，并复制内置 registry、执行 `dvm init`（无需管理员权限）
-3. **新开一个终端，执行 `dvm ui`**：浏览器自动打开控制台，点鼠标即可安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断
+2. **解压后双击 `install.bat`**
+3. **新开一个终端，执行 `dvm ui`**，浏览器里点鼠标即可完成安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断
 
-装完可先执行 `dvm version` 确认版本与 commit（版本号相同也能区分新包与旧包）。
+> `install.bat` 会自动完成 PATH 写入、registry 复制与 `dvm init`（无需管理员权限，无需手动做其他操作）。  
+> 装完可执行 `dvm version` 确认版本与 commit（版本号相同也能区分新包与旧包）。
 
 ![启动 dvm ui](ui-start.png)
 
