@@ -213,6 +213,15 @@ func TestAvailableVersions_FiltersAndMarksStatus(t *testing.T) {
 	if lower.Total != 2 {
 		t.Errorf(">=3.9.16 应有 2 个版本，实际 %d", lower.Total)
 	}
+
+	// 前缀无命中时退化为包含匹配：输入中间片段 "9.1" 命中 3.9.16
+	contains, err := svc.AvailableVersions(context.Background(), "maven", "9.1")
+	if err != nil {
+		t.Fatalf("AvailableVersions(包含) 失败: %v", err)
+	}
+	if contains.Total != 1 || len(contains.Versions) != 1 || contains.Versions[0].Version != "3.9.16" {
+		t.Errorf("包含匹配 9.1 结果 = %+v", contains.Versions)
+	}
 }
 
 // TestAvailableTools_LocalProviderScanNoNetwork 覆盖"工具选择器不联网"的约束：

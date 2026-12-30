@@ -589,6 +589,22 @@ func (s *Service) AvailableVersions(ctx context.Context, tool, query string) (*T
 			byVersion[rv.Version] = shortSource(rv.ProviderFile)
 		}
 	}
+	// 前缀无命中时退化为包含匹配（如只记得版本中间片段 "29" 也能搜到 11.29.1），
+	// 输入为空时仍返回全部版本（前端默认取最新 10 个展示）。
+	if len(byVersion) == 0 && query != "" && !strings.HasPrefix(query, ">=") {
+		ql := strings.ToLower(query)
+		for _, rv := range m.Runtimes {
+			if !strings.EqualFold(rv.Tool, tool) {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(rv.Version), ql) {
+				continue
+			}
+			if _, ok := byVersion[rv.Version]; !ok {
+				byVersion[rv.Version] = shortSource(rv.ProviderFile)
+			}
+		}
+	}
 	versions := make([]string, 0, len(byVersion))
 	for v := range byVersion {
 		versions = append(versions, v)
