@@ -42,38 +42,78 @@
   }
   .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 
-  /* ---------- 顶栏（紧凑单行） ---------- */
-  .topbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
-  .brand { display: flex; align-items: center; gap: 9px; }
+  /* ---------- 顶栏（全宽玻璃质页头） ---------- */
+  .topbar {
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px 18px 12px;
+    margin-bottom: 12px;
+    border: 1px solid rgba(255, 255, 255, .09);
+    border-radius: 16px;
+    background:
+      radial-gradient(560px 180px at 0% 0%, rgba(91, 140, 255, .22), transparent 70%),
+      radial-gradient(480px 180px at 100% 0%, rgba(124, 92, 255, .16), transparent 70%),
+      linear-gradient(180deg, rgba(20, 25, 36, .9), rgba(13, 17, 24, .82));
+    box-shadow: 0 22px 60px -34px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .06);
+    backdrop-filter: blur(16px);
+  }
+  .topbar::before {
+    content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(130, 180, 255, .75), rgba(160, 130, 255, .55), transparent);
+  }
+  .topbar-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .topbar-main .spacer { flex: 1; }
+  .brand { display: flex; align-items: center; gap: 12px; }
   .logo {
-    width: 28px; height: 28px; border-radius: 8px;
+    width: 38px; height: 38px; border-radius: 11px;
     display: grid; place-items: center;
     background: linear-gradient(140deg, var(--accent), var(--accent-2));
-    box-shadow: 0 4px 14px rgba(91, 140, 255, .32);
+    box-shadow: 0 8px 22px -8px rgba(91, 140, 255, .65), inset 0 1px 0 rgba(255, 255, 255, .28);
   }
-  .logo svg { width: 15px; height: 15px; }
-  .brand h1 { font-size: 14px; margin: 0; font-weight: 650; letter-spacing: .2px; line-height: 1.2; }
-  .brand .sub { font-size: 10.5px; color: var(--dim); line-height: 1.2; }
-  .topbar .spacer { flex: 0 0 auto; width: 4px; }
+  .logo svg { width: 20px; height: 20px; }
+  .brand h1 { font-size: 18px; margin: 0; font-weight: 700; letter-spacing: .3px; line-height: 1.2; }
+  .brand .sub { font-size: 11px; color: var(--muted); line-height: 1.35; letter-spacing: .2px; }
   .path-chip {
     display: inline-flex; align-items: center; gap: 6px;
-    background: var(--panel-2); border: 1px solid var(--line);
-    border-radius: 999px; padding: 3px 10px;
-    font-size: 11.5px; color: var(--muted); max-width: 46vw;
+    background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 999px; padding: 5px 12px;
+    font-size: 11.5px; color: var(--muted); max-width: 50vw;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .path-chip b { color: var(--text); font-weight: 500; }
-
-  /* ---------- 统计条（紧凑行内胶囊，替代大卡片） ---------- */
-  .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 8px; }
-  .stat {
-    display: inline-flex; align-items: baseline; gap: 5px;
-    background: var(--panel-2); border: 1px solid var(--line);
-    border-radius: 999px; padding: 2px 10px;
+  .topbar .path-chip { max-width: 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .cwd-chip {
+    font-size: 11px; color: var(--dim);
+    background: rgba(255, 255, 255, .03); border: 1px solid var(--line);
+    border-radius: 999px; padding: 3px 10px;
+    max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .stat .label { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
-  .stat .value { font-size: 13px; font-weight: 650; letter-spacing: .2px; }
-  .stat .value small { font-size: 11px; color: var(--dim); font-weight: 400; margin-left: 3px; }
+  .cwd-chip b { color: var(--muted); font-weight: 500; }
+  .groups-panel .panel-head { flex-wrap: wrap; row-gap: 6px; }
+  .cwd-chip { max-width: 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.45; }
+  #bind-dir { flex: 1; max-width: 680px; }
+
+  /* ---------- 统计指标（页头内四列渐变数字） ---------- */
+  .stats {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0; margin: 0; padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+  }
+  .stat { display: flex; flex-direction: column; gap: 1px; padding: 0 16px; border-left: 1px solid rgba(255, 255, 255, .07); }
+  .stat:first-child { border-left: none; padding-left: 2px; }
+  .stat .value {
+    font-size: 20px; font-weight: 700; letter-spacing: .3px; line-height: 1.15;
+    background: linear-gradient(135deg, #eaf1ff, #9dbcff);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .stat:nth-child(2) .value { background: linear-gradient(135deg, #f0eaff, #b9a4ff); -webkit-background-clip: text; background-clip: text; }
+  .stat:nth-child(3) .value { background: linear-gradient(135deg, #e6fff5, #5eead4); -webkit-background-clip: text; background-clip: text; }
+  .stat:nth-child(4) .value { background: linear-gradient(135deg, #fff7e0, #fcd34d); -webkit-background-clip: text; background-clip: text; }
+  .stat .label { font-size: 11px; color: var(--muted); letter-spacing: .2px; }
+  @media (max-width: 640px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
+    .stat:nth-child(3) { border-left: none; padding-left: 2px; }
+  }
 
   /* ---------- 主布局 ---------- */
   .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
@@ -340,43 +380,327 @@
   .modal p { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
   .modal .target { color: #e8ecf2; font-family: ui-monospace, Consolas, monospace; }
   .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+  /* ---------- 分组 / 项目配置 ---------- */
+  .groups-panel { margin-bottom: 12px; gap: 8px; }
+  .groups-list { display: flex; flex-direction: column; gap: 8px; }
+  .group-card {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    width: 100%;
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px;
+    transition: border-color .18s, background .18s;
+  }
+  .group-card.is-current { border-color: rgba(52, 211, 153, .55); background: rgba(52, 211, 153, .08); }
+  .group-name { font-weight: 700; font-size: 14px; min-width: 112px; color: #82b4ff; letter-spacing: .2px; }
+  .group-card.is-current .group-name { color: #4ade80; }
+  .group-tools { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; flex: 1; }
+  .group-tool {
+    font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+    background: rgba(255, 255, 255, .05); border: 1px solid var(--line);
+    border-radius: 6px; padding: 1px 7px; color: var(--muted);
+  }
+  .group-tool b { color: var(--text); font-weight: 500; }
+  .group-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+  .project-banner {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 6px 10px; border-radius: 9px;
+    background: rgba(91, 140, 255, .10); border: 1px solid rgba(91, 140, 255, .35);
+    font-size: 12px; color: var(--muted);
+  }
+  .project-banner[hidden] { display: none; }
+  .project-banner b { color: var(--text); font-weight: 600; }
+  .project-banner .err { color: var(--err); }
+  .group-form {
+    display: flex; flex-direction: column; gap: 8px;
+    background: rgba(91, 140, 255, .06); border: 1px solid rgba(91, 140, 255, .3);
+    border-radius: 10px; padding: 10px;
+  }
+  .group-form[hidden] { display: none; }
+  .group-form-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .group-form-head .spacer { flex: 1; }
+  .group-form-sub { font-size: 12px; color: var(--muted); }
+  .group-form-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .group-form-row select { max-width: 240px; }
+  .group-form-items { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 26px; }
+  .group-form-items .empty-hint { font-size: 12px; color: var(--muted); }
+  .group-chip { display: inline-flex; align-items: center; gap: 4px; }
+  .group-chip .gf-del { width: 20px; height: 20px; }
+
+  /* ================= 视觉升级（整体精修） ================= */
+  :root {
+    --bg: #05070c;
+    --bg-soft: #0b0f17;
+    --panel: rgba(17, 22, 33, .80);
+    --panel-2: rgba(255, 255, 255, .03);
+    --line: rgba(255, 255, 255, .08);
+    --line-strong: rgba(255, 255, 255, .16);
+    --text: #eef2fa;
+    --muted: #94a0b8;
+    --dim: #5f6b82;
+    --accent: #6b9bff;
+    --accent-2: #8b6cff;
+    --radius: 16px;
+  }
+  body {
+    background:
+      radial-gradient(1200px 640px at 8% -10%, rgba(91, 140, 255, .18), transparent 62%),
+      radial-gradient(1000px 600px at 100% -6%, rgba(139, 108, 255, .16), transparent 60%),
+      radial-gradient(900px 620px at 50% 118%, rgba(52, 211, 153, .07), transparent 62%),
+      var(--bg);
+    background-attachment: fixed;
+    font-size: 13px;
+    letter-spacing: .1px;
+  }
+  ::selection { background: rgba(107, 155, 255, .35); color: #fff; }
+  .panel {
+    background: linear-gradient(180deg, rgba(22, 28, 41, .86), rgba(13, 17, 25, .82));
+    border: 1px solid rgba(255, 255, 255, .075);
+    border-radius: var(--radius);
+    padding: 15px 17px;
+    backdrop-filter: blur(18px);
+    box-shadow: 0 24px 60px -36px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .05);
+  }
+  .panel-head { margin-bottom: 11px; }
+  .panel-title {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 14px; font-weight: 650; letter-spacing: .2px; color: #f3f6fd;
+  }
+  .panel-title::before {
+    content: ""; width: 3px; height: 14px; border-radius: 2px; flex: 0 0 auto;
+    background: linear-gradient(180deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 10px rgba(107, 155, 255, .55);
+  }
+  .panel-title span { color: var(--dim); font-weight: 400; font-size: 11.5px; margin-left: 2px; }
+
+  /* 输入 / 下拉 */
+  input, select {
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid rgba(255, 255, 255, .09);
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+  }
+  input:hover, select:hover { border-color: rgba(255, 255, 255, .16); }
+  input:focus, select:focus {
+    border-color: var(--accent);
+    background: rgba(255, 255, 255, .06);
+    box-shadow: 0 0 0 3px rgba(107, 155, 255, .18);
+  }
+  select option { background: #121722; color: var(--text); }
+  select { padding-right: 32px; background-position: right 11px center; }
+
+  /* 按钮 */
+  button {
+    border-radius: 10px; padding: 7px 15px; font-size: 12.5px; font-weight: 550;
+    background: linear-gradient(140deg, #6f9dff, #8b6cff);
+    box-shadow: 0 10px 24px -12px rgba(107, 155, 255, .85), inset 0 1px 0 rgba(255, 255, 255, .22);
+    transition: transform .12s, filter .15s, box-shadow .15s, border-color .15s, background .15s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); }
+  button.ghost {
+    border-radius: 9px; padding: 5px 11px; font-size: 11.5px;
+    background: rgba(255, 255, 255, .025); color: var(--muted);
+    border: 1px solid rgba(255, 255, 255, .1);
+  }
+  button.ghost:hover:not(:disabled) { color: var(--text); border-color: rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .06); }
+  button.mini {
+    border-radius: 9px; padding: 4px 11px; font-size: 12px;
+    background: rgba(107, 155, 255, .16); color: #b6ccff; border: 1px solid rgba(107, 155, 255, .36);
+  }
+  button.mini:hover:not(:disabled) { background: rgba(107, 155, 255, .28); }
+  button.icon { width: 30px; height: 30px; border-radius: 9px; }
+
+  /* 项目区 */
+  .groups-panel { margin-bottom: 14px; gap: 10px; }
+  .groups-list { gap: 9px; }
+  .group-card {
+    border-radius: 12px; padding: 10px 14px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .015));
+    border: 1px solid rgba(255, 255, 255, .075);
+    box-shadow: inset 3px 0 0 rgba(130, 180, 255, .55);
+    transition: border-color .18s, background .18s, transform .12s;
+  }
+  .group-card:hover { border-color: rgba(255, 255, 255, .16); transform: translateY(-1px); }
+  .group-card.is-current {
+    border-color: rgba(52, 211, 153, .5);
+    background: linear-gradient(90deg, rgba(52, 211, 153, .12), rgba(52, 211, 153, .04));
+    box-shadow: inset 3px 0 0 #4ade80;
+  }
+  .group-name { font-size: 14px; color: #8db9ff; min-width: 120px; }
+  .group-card.is-current .group-name { color: #4ade80; }
+  .group-tool {
+    background: rgba(6, 9, 15, .45); border: 1px solid rgba(255, 255, 255, .09);
+    border-radius: 7px; padding: 2px 8px; color: var(--muted);
+  }
+  .group-tool b { color: #dbe4f5; }
+  .project-banner {
+    padding: 8px 12px; border-radius: 10px;
+    background: linear-gradient(90deg, rgba(107, 155, 255, .14), rgba(107, 155, 255, .05));
+    border: 1px solid rgba(107, 155, 255, .32);
+  }
+  .group-form {
+    border-radius: 12px; padding: 12px; gap: 10px;
+    background: linear-gradient(180deg, rgba(107, 155, 255, .09), rgba(107, 155, 255, .035));
+    border: 1px solid rgba(107, 155, 255, .28);
+  }
+  .empty { border-radius: 12px; padding: 26px 14px; background: rgba(255, 255, 255, .015); }
+
+  /* 运行时卡片 */
+  .tools-scroll { gap: 10px; padding-right: 6px; }
+  .tool-card {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, .02));
+    border: 1px solid rgba(255, 255, 255, .075);
+    border-radius: 12px; padding: 10px 12px;
+  }
+  .tool-card:hover { border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .05); }
+  .tool-head { margin-bottom: 8px; gap: 9px; }
+  .tool-icon {
+    width: 30px; height: 30px; border-radius: 9px; font-size: 12.5px;
+    background: linear-gradient(140deg, rgba(107, 155, 255, .42), rgba(139, 108, 255, .32));
+    border: 1px solid rgba(130, 170, 255, .35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16);
+  }
+  .tool-name { font-size: 14.5px; color: #f3f6fd; }
+  .versions { gap: 5px; }
+  .ver {
+    padding: 6px 10px; border-radius: 9px;
+    background: rgba(4, 7, 12, .35); border: 1px solid rgba(255, 255, 255, .04);
+  }
+  .ver:hover { border-color: rgba(255, 255, 255, .12); background: rgba(4, 7, 12, .55); }
+  .ver.is-active {
+    border-color: rgba(52, 211, 153, .4);
+    background: linear-gradient(90deg, rgba(52, 211, 153, .14), rgba(52, 211, 153, .04));
+    box-shadow: inset 3px 0 0 rgba(52, 211, 153, .85);
+  }
+  .ver-name { color: #dbe4f5; }
+  .rv-line {
+    margin-bottom: 9px; padding: 6px 9px; border-radius: 9px;
+    background: rgba(56, 189, 248, .08); border: 1px solid rgba(125, 211, 252, .24);
+  }
+  .rv-line.err { background: rgba(248, 113, 113, .1); border-color: rgba(248, 113, 113, .35); }
+
+  /* 安装面板 */
+  .form-row { gap: 10px; }
+  .mirror-row { margin-top: 8px; gap: 10px; }
+  .chips { margin-top: 8px; gap: 6px; }
+  .chip {
+    background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .09);
+    padding: 3px 11px; font-size: 11.5px;
+  }
+  .chip:hover { border-color: rgba(107, 155, 255, .7); background: rgba(107, 155, 255, .16); }
+  .terminal {
+    border-radius: 12px; border: 1px solid rgba(255, 255, 255, .08);
+    background: #04060a;
+    box-shadow: inset 0 12px 30px -22px rgba(0, 0, 0, .9);
+  }
+  .terminal-bar { padding: 7px 11px; background: rgba(255, 255, 255, .03); }
+  #log { padding: 10px 12px; line-height: 1.6; }
+
+  /* 维护中心 */
+  details.maint-panel { margin-top: 14px; }
+  summary.maint-summary .maint-toggle {
+    padding: 3px 11px; background: rgba(255, 255, 255, .025);
+    border-color: rgba(255, 255, 255, .1);
+  }
+  .maint-card { border-radius: 12px; padding: 12px 14px; background: rgba(255, 255, 255, .025); }
+
+  /* Toast / 弹窗 / 滚动条 */
+  .toast {
+    border-radius: 12px; background: rgba(16, 21, 31, .96);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 22px 50px -24px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .06);
+  }
+  .toast.ok { border-color: rgba(52, 211, 153, .55); box-shadow: inset 3px 0 0 #34d399, 0 22px 50px -24px rgba(0, 0, 0, .95); }
+  .toast.err { border-color: rgba(248, 113, 113, .55); box-shadow: inset 3px 0 0 #f87171, 0 22px 50px -24px rgba(0, 0, 0, .95); }
+  .modal {
+    background: linear-gradient(180deg, rgba(24, 30, 44, .98), rgba(17, 22, 33, .98));
+    border-radius: 18px; padding: 24px;
+    box-shadow: 0 34px 90px -30px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  *::-webkit-scrollbar { width: 9px; height: 9px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .3); background-clip: padding-box; border: 2px solid transparent; }
+  @media (max-width: 700px) {
+    .panel { padding: 12px 12px; }
+    .group-card { padding: 9px 10px; }
+  }
 </style>
 </head>
 <body>
 
 <header class="topbar">
-  <div class="brand">
-    <div class="logo">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 17 12 21.5 21 17"/>
-      </svg>
+  <div class="topbar-main">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 17 12 21.5 21 17"/>
+        </svg>
+      </div>
+      <div>
+        <h1>DVM Console</h1>
+        <div class="sub">Developer Version Manager · 本地控制台</div>
+      </div>
     </div>
-    <div>
-      <h1>DVM Console</h1>
-      <div class="sub">Developer Version Manager · 本地控制台</div>
-    </div>
+    <div class="spacer"></div>
+    <div class="path-chip mono" title="DVM 根目录">DVM_HOME <b id="root-path">…</b></div>
   </div>
-  <div class="spacer"></div>
-  <div class="path-chip mono" title="DVM 根目录">DVM_HOME <b id="root-path">…</b></div>
+  <section class="stats">
+    <div class="stat">
+      <div class="value" id="stat-tools">–</div>
+      <div class="label">已安装工具</div>
+    </div>
+    <div class="stat">
+      <div class="value" id="stat-versions">–</div>
+      <div class="label">已安装版本</div>
+    </div>
+    <div class="stat">
+      <div class="value" id="stat-active">–</div>
+      <div class="label">已激活</div>
+    </div>
+    <div class="stat">
+      <div class="value" id="stat-available">–</div>
+      <div class="label">可安装工具</div>
+    </div>
+  </section>
 </header>
 
-<section class="stats">
-  <div class="stat">
-    <div class="label">已安装工具</div>
-    <div class="value" id="stat-tools">–</div>
+<section class="panel groups-panel" id="groups-panel">
+  <div class="panel-head">
+    <div class="panel-title">项目<span>「切换」= 立即全局生效；「绑定到目录…」= 选择项目文件夹，进入该文件夹（及子目录）自动生效</span></div>
+    <div class="spacer"></div>
+    <span class="cwd-chip mono" id="proj-cwd-chip" title="当前目录（dvm ui 启动目录），“绑定到目录…”默认填入此路径，可修改为任意项目目录">当前目录 <b id="proj-cwd">…</b></span>
+    <button id="group-new-btn" title="新增项目：选择工具并指定版本">＋ 新增项目</button>
   </div>
-  <div class="stat">
-    <div class="label">已安装版本</div>
-    <div class="value" id="stat-versions">–</div>
+  <div id="project-banner" class="project-banner" hidden></div>
+  <div id="bind-form" class="group-form" hidden>
+    <div class="group-form-head">
+      <span class="group-form-sub">把项目 <b id="bind-project"></b> 绑定到目录（写入该目录的 .dvm.toml，进入该目录及子目录自动使用此项目版本）</span>
+      <div class="spacer"></div>
+      <button class="ghost" id="bind-cancel">取消</button>
+      <button id="bind-confirm">绑定</button>
+    </div>
+    <div class="group-form-row">
+      <input id="bind-dir" placeholder="目录路径，如 D:\code\my-web" autocomplete="off">
+    </div>
   </div>
-  <div class="stat">
-    <div class="label">已激活</div>
-    <div class="value" id="stat-active">–</div>
+  <div id="group-form" class="group-form" hidden>
+    <div class="group-form-head">
+      <input id="group-form-name" placeholder="项目名，如 my-web" style="max-width:220px" autocomplete="off">
+      <div class="spacer"></div>
+      <button class="ghost" id="group-form-cancel">取消</button>
+      <button id="group-form-save">保存项目</button>
+    </div>
+    <div class="group-form-sub">选择工具和版本，逐个添加到项目</div>
+    <div class="group-form-row">
+      <select id="group-pick-tool" title="选择工具"></select>
+      <select id="group-pick-ver" title="选择版本"></select>
+      <button class="ghost" id="group-add-item" title="把这个工具版本加入项目">＋ 添加到项目</button>
+    </div>
+    <div id="group-form-items" class="group-form-items"></div>
   </div>
-  <div class="stat">
-    <div class="label">可安装工具</div>
-    <div class="value" id="stat-available">–</div>
-  </div>
+  <div id="groups" class="groups-list"><div class="empty">加载中…</div></div>
 </section>
 
 <div class="layout">
@@ -519,7 +843,7 @@
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
 
-  const state = { overview: null, registryTools: [], filter: '', realVersions: null };
+  const state = { overview: null, registryTools: [], filter: '', realVersions: null, groupItems: [], pickTool: '', pickVer: '', bindProject: '' };
 
   // ---------- 基础请求 ----------
   async function api(path, opts, timeoutMs) {
@@ -633,10 +957,65 @@
       </article>`).join('');
   }
 
+  // 分组卡片 + 当前目录项目配置（.dvm.toml）横幅
+  function renderGroups(ov) {
+    const wrap = $('groups');
+    const groups = (ov && ov.groups) || [];
+    const proj = ov && ov.project;
+    const pb = $('project-banner');
+    if (proj) {
+      const tools = Object.keys(proj.entries || {}).sort().map((t) => {
+        const e = proj.entries[t] || {};
+        const resolved = e.resolved && e.resolved !== e.version ? ` → ${esc(e.resolved)}` : '';
+        const warn = e.warning ? ` <span class="err" title="${esc(e.warning)}">(未安装，回退全局)</span>` : '';
+        return `<span class="group-tool"><b>${esc(t)}</b> ${esc(e.version)}${resolved}${warn}</span>`;
+      }).join('');
+      const warns = (proj.warnings || []).map((w) => `<span class="err">${esc(w)}</span>`).join('');
+      pb.hidden = false;
+      pb.innerHTML = '<span class="pill pill-active"><i class="dot"></i>项目配置</span>' +
+        `<span class="mono" title="${esc(proj.file)}">${esc(proj.file)}</span>` +
+        (proj.group ? `<span class="group-tool">group <b>${esc(proj.group)}</b></span>` : '') +
+        `<span class="group-tools">${tools}</span>` + warns;
+    } else {
+      pb.hidden = true;
+      pb.innerHTML = '';
+    }
+    if (!groups.length) {
+      wrap.innerHTML = '<div class="empty">还没有项目：点右上「＋ 新增项目」，逐个选择工具和版本添加即可创建</div>';
+      return;
+    }
+    wrap.innerHTML = groups.map((g) => {
+      const tools = Object.keys(g.tools || {}).sort().map((t) =>
+        `<span class="group-tool"><b>${esc(t)}</b> ${esc(g.tools[t])}</span>`).join('');
+      const bound = !!(proj && proj.group === g.name);
+      return `<div class="group-card${g.matched ? ' is-current' : ''}">
+        <span class="group-name">${esc(g.name)}</span>
+        <span class="group-tools">${tools}</span>
+        ${g.matched ? '<span class="pill pill-active"><i class="dot"></i>当前</span>' : ''}
+        ${bound ? '<span class="pill" title="当前目录 .dvm.toml 已绑定此项目">已绑定当前目录</span>' : ''}
+        <span class="group-actions">
+          ${g.matched ? '' : `<button class="mini" data-group-use="${esc(g.name)}" title="切换到此项目的工具版本（等价 dvm group use）">切换</button>`}
+          ${bound
+            ? `<button class="ghost" data-group-unbind="${esc(g.name)}" title="取消当前目录的项目绑定（清除 .dvm.toml 的 group）">取消绑定</button>`
+            : `<button class="ghost" data-group-bind="${esc(g.name)}" title="选择目录并写入该目录的 .dvm.toml（group = ${esc(g.name)}）：只在那个目录及其子目录自动使用此项目版本，不影响其他目录">绑定到目录…</button>`}
+          <button class="icon" data-group-remove="${esc(g.name)}" title="删除项目 ${esc(g.name)}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
+        </span>
+      </div>`;
+    }).join('');
+  }
+
   function renderOverview(ov) {
     state.overview = ov;
     $('root-path').textContent = ov.root || '~/.dvm';
+    const cwdEl = $('proj-cwd');
+    if (cwdEl) {
+      cwdEl.textContent = ov.cwd || '—';
+      $('proj-cwd-chip').title = '“设为当前目录”会把项目配置写入这个目录的 .dvm.toml：' + (ov.cwd || '');
+    }
     renderStats();
+    renderGroups(ov);
     renderTools();
     renderPruneScope(ov);
   }
@@ -1335,6 +1714,192 @@
   $('clean-preview-btn').addEventListener('click', () => runClean(false));
   $('clean-apply-btn').addEventListener('click', () => runClean(true));
   $('clean-target').addEventListener('change', invalidateClean);
+  // 项目（分组 + 绑定目录）：新增 / 切换 / 删除 / 设为当前目录
+  function installedToolList() {
+    const ov = state.overview;
+    return ((ov && ov.tools) || []).map((t) => ({
+      tool: t.tool,
+      versions: (t.versions || []).map((v) => v.version),
+    }));
+  }
+  function renderGroupPicker() {
+    const tools = installedToolList();
+    const toolSel = $('group-pick-tool');
+    const verSel = $('group-pick-ver');
+    toolSel.innerHTML = '<option value="">选择工具…</option>' + tools.map((t) =>
+      `<option value="${esc(t.tool)}"${t.tool === state.pickTool ? ' selected' : ''}>${esc(t.tool)}</option>`).join('');
+    const found = tools.find((t) => t.tool === state.pickTool);
+    if (!found) {
+      verSel.innerHTML = '<option value="">先选择工具</option>';
+      verSel.disabled = true;
+    } else {
+      verSel.disabled = false;
+      verSel.innerHTML = found.versions.map((v) =>
+        `<option value="${esc(v)}"${v === state.pickVer ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    }
+  }
+  function renderGroupItems() {
+    const wrap = $('group-form-items');
+    if (!state.groupItems.length) {
+      wrap.innerHTML = '<span class="empty-hint">还没有添加工具：在上面选好工具和版本后点「＋ 添加到项目」</span>';
+      return;
+    }
+    wrap.innerHTML = state.groupItems.map((it, i) =>
+      `<span class="group-tool group-chip"><b>${esc(it.tool)}</b> ${esc(it.version)}<button class="icon gf-del" data-idx="${i}" title="移除 ${esc(it.tool)}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`).join('');
+  }
+  function openGroupForm() {
+    if (!installedToolList().length) {
+      toast('还没有已安装的工具版本，请先在下方安装运行时', 'err');
+      return;
+    }
+    $('group-form').hidden = false;
+    $('group-new-btn').hidden = true;
+    $('group-form-name').value = '';
+    state.groupItems = [];
+    state.pickTool = '';
+    state.pickVer = '';
+    renderGroupPicker();
+    renderGroupItems();
+    $('group-form-name').focus();
+  }
+  function closeGroupForm() {
+    $('group-form').hidden = true;
+    $('group-new-btn').hidden = false;
+    state.groupItems = [];
+    state.pickTool = '';
+    state.pickVer = '';
+  }
+  function openBindForm(name) {
+    state.bindProject = name;
+    $('bind-project').textContent = name;
+    $('bind-dir').value = (state.overview && state.overview.cwd) || '';
+    $('group-form').hidden = true;
+    $('group-new-btn').hidden = false;
+    $('bind-form').hidden = false;
+    const input = $('bind-dir');
+    input.focus();
+    input.select();
+  }
+  function closeBindForm() {
+    $('bind-form').hidden = true;
+    state.bindProject = '';
+  }
+  async function submitBind() {
+    const name = state.bindProject;
+    if (!name) return;
+    const dir = ($('bind-dir').value || '').trim();
+    if (!dir) { toast('请输入目录路径', 'err'); $('bind-dir').focus(); return; }
+    const btn = $('bind-confirm');
+    btn.disabled = true;
+    try {
+      const pv = await api('/api/group/bind', { method: 'POST', body: JSON.stringify({ name, dir }) });
+      toast('已把项目 ' + name + ' 绑定到 ' + ((pv && pv.dir) || dir), 'ok');
+      closeBindForm();
+      await refresh();
+    } catch (err) {
+      toast('绑定失败: ' + err.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $('bind-cancel').addEventListener('click', closeBindForm);
+  $('bind-confirm').addEventListener('click', submitBind);
+  $('bind-dir').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitBind(); });
+  $('group-new-btn').addEventListener('click', openGroupForm);
+  $('group-form-cancel').addEventListener('click', closeGroupForm);
+  $('group-pick-tool').addEventListener('change', (e) => {
+    state.pickTool = e.target.value;
+    const found = installedToolList().find((t) => t.tool === state.pickTool);
+    state.pickVer = found ? (found.versions[0] || '') : '';
+    renderGroupPicker();
+  });
+  $('group-pick-ver').addEventListener('change', (e) => { state.pickVer = e.target.value; });
+  $('group-add-item').addEventListener('click', () => {
+    if (!state.pickTool) { toast('请先选择工具', 'err'); $('group-pick-tool').focus(); return; }
+    if (!state.pickVer) { toast('请选择版本', 'err'); return; }
+    if (state.groupItems.some((it) => it.tool === state.pickTool)) {
+      toast('工具 ' + state.pickTool + ' 已添加过了，可先在下面移除再重新添加', 'err');
+      return;
+    }
+    state.groupItems.push({ tool: state.pickTool, version: state.pickVer });
+    state.pickTool = '';
+    state.pickVer = '';
+    renderGroupPicker();
+    renderGroupItems();
+  });
+  $('group-form-items').addEventListener('click', (e) => {
+    const btn = e.target.closest('.gf-del');
+    if (!btn) return;
+    state.groupItems.splice(Number(btn.dataset.idx), 1);
+    renderGroupItems();
+  });
+  $('group-form-save').addEventListener('click', async () => {
+    const name = ($('group-form-name').value || '').trim();
+    if (!name) { toast('请输入项目名', 'err'); $('group-form-name').focus(); return; }
+    if (!state.groupItems.length) { toast('请先选择工具和版本并点「＋ 添加到项目」', 'err'); return; }
+    const tools = {};
+    for (const it of state.groupItems) tools[it.tool] = it.version;
+    const keys = Object.keys(tools);
+    const btn = $('group-form-save');
+    btn.disabled = true;
+    try {
+      await api('/api/group/create', { method: 'POST', body: JSON.stringify({ name, tools }) }, 60000);
+      toast('已新增项目 ' + name + '（' + keys.map((t) => t + ' ' + tools[t]).join(' + ') + '）', 'ok');
+      closeGroupForm();
+      await refresh();
+    } catch (err) {
+      toast('新增项目失败: ' + err.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('groups').addEventListener('click', async (e) => {
+    const useBtn = e.target.closest('[data-group-use]');
+    if (useBtn) {
+      const name = useBtn.dataset.groupUse;
+      useBtn.disabled = true;
+      try {
+        const res = await api('/api/group/use', { method: 'POST', body: JSON.stringify({ name }) }, 120000);
+        const parts = (res.results || []).map((r) => r.tool + ' ' + r.resolved).join(', ');
+        toast('已切换到项目 ' + name + (parts ? '（' + parts + '）' : ''), 'ok');
+        await refresh();
+      } catch (err) {
+        toast('切换项目失败: ' + err.message, 'err');
+        useBtn.disabled = false;
+      }
+      return;
+    }
+    const bindBtn = e.target.closest('[data-group-bind]');
+    if (bindBtn) {
+      openBindForm(bindBtn.dataset.groupBind);
+      return;
+    }
+    const ubBtn = e.target.closest('[data-group-unbind]');
+    if (ubBtn) {
+      ubBtn.disabled = true;
+      try {
+        await api('/api/group/unbind', { method: 'POST', body: JSON.stringify({}) });
+        toast('已取消当前目录的项目绑定', 'ok');
+        await refresh();
+      } catch (err) {
+        toast('取消绑定失败: ' + err.message, 'err');
+        ubBtn.disabled = false;
+      }
+      return;
+    }
+    const rmBtn = e.target.closest('[data-group-remove]');
+    if (rmBtn) {
+      const name = rmBtn.dataset.groupRemove;
+      if (!window.confirm('确认删除项目 "' + name + '"？（不影响已安装的运行时）')) return;
+      try {
+        await api('/api/group/remove', { method: 'POST', body: JSON.stringify({ name }) });
+        toast('已删除项目 ' + name, 'ok');
+        await refresh();
+      } catch (err) {
+        toast('删除项目失败: ' + err.message, 'err');
+      }
+    }
+  });
   window.addEventListener('focus', () => refresh());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 

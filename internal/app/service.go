@@ -65,6 +65,12 @@ type Overview struct {
 	Tools    []ToolView        `json:"tools"`
 	// Fixes 本次 Overview 调用触发的 state.json 自愈修正（通常为空）。
 	Fixes []StateFix `json:"fixes,omitempty"`
+	// Groups 是 ~/.dvm/groups.json 中的命名分组（页面"分组"卡片）。
+	Groups []GroupView `json:"groups"`
+	// Project 是当前工作目录向上找到的项目配置 .dvm.toml（无则为 nil）。
+	Project *ProjectView `json:"project,omitempty"`
+	// Cwd 是当前工作目录（dvm ui / 后端进程启动目录），即「设为当前目录」写入 .dvm.toml 的位置。
+	Cwd string `json:"cwd,omitempty"`
 }
 
 // UseResult 描述一次版本切换的结果。
@@ -119,6 +125,8 @@ type Service struct {
 	installerFactory func(p system.DvmPaths, reg registry.Client) installer.Installer
 	// cmdRunner 用于真实版本探测执行命令（测试注入 fake）；为空时用真实 exec。
 	cmdRunner versionCmdRunner
+	// getwd 返回当前工作目录（用于查找项目 .dvm.toml）；为空时用 os.Getwd。
+	getwd func() (string, error)
 }
 
 // buildInstaller 构造本次调用使用的 installer 实例。
@@ -138,7 +146,7 @@ func New(paths system.PathsResolver, fetcher registry.Fetcher, execPath func() (
 	if execPath == nil {
 		execPath = os.Executable
 	}
-	return &Service{paths: paths, fetcher: fetcher, execPath: execPath}
+	return &Service{paths: paths, fetcher: fetcher, execPath: execPath, getwd: os.Getwd}
 }
 
 // NewDefault 使用真实运行环境构建 Service（OS 主目录 / 标准 HTTP / 当前可执行文件）。
@@ -238,6 +246,18 @@ func (s *Service) Overview(_ context.Context) (*Overview, error) {
 			})
 		}
 		ov.Tools = append(ov.Tools, tv)
+	}
+	// 分组与当前目录项目配置：加载失败不阻塞首屏，仅在可用时展示。
+	if gs, gerr := s.Groups(); gerr == nil {
+		ov.Groups = gs
+	}
+	if proj, perr := s.projectView(p); perr == nil {
+		ov.Project = proj
+	}
+	if s.getwd != nil {
+		if wd, werr := s.getwd(); werr == nil {
+			ov.Cwd = wd
+		}
 	}
 	return ov, nil
 }
@@ -650,66 +670,7 @@ func (s *Service) AvailableVersions(ctx context.Context, tool, query string) (*T
 // 前缀命中多个候选时取版本号最高者（与 registry.Resolve 的前缀语义保持一致）；
 // 非前缀层（1/2）命中多个候选视为冲突并报错。
 func ResolveInstalledVersion(candidates []runtime.Runtime, tool, version string) (string, error) {
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("运行时未安装: %s@%s", tool, version)
-	}
-
-	byPriority := make([][]string, 4)
-	collect := func(bucketIdx int, r runtime.Runtime) {
-		for _, existing := range byPriority[bucketIdx] {
-			if existing == r.Version {
-				return
-			}
-		}
-		byPriority[bucketIdx] = append(byPriority[bucketIdx], r.Version)
-	}
-
-	prefixDot := version + "."
-	for _, r := range candidates {
-		vHitExact := r.Version == version
-		dHitExact := r.DirName == version
-		vHitPrefix := !vHitExact && strings.HasPrefix(r.Version, prefixDot)
-		dHitPrefix := !dHitExact && strings.HasPrefix(r.DirName, prefixDot)
-
-		switch {
-		case vHitExact:
-			collect(0, r)
-		case dHitExact:
-			collect(1, r)
-		case vHitPrefix:
-			collect(2, r)
-		case dHitPrefix:
-			collect(3, r)
-		}
-	}
-
-	var finalMatches []string
-	var isPrefixTier bool
-	for i := 0; i < len(byPriority); i++ {
-		if len(byPriority[i]) > 0 {
-			finalMatches = byPriority[i]
-			sort.Strings(finalMatches)
-			isPrefixTier = (i == 2 || i == 3)
-			break
-		}
-	}
-
-	if len(finalMatches) == 0 {
-		return "", fmt.Errorf("运行时未安装: %s@%s", tool, version)
-	}
-	if len(finalMatches) == 1 {
-		return finalMatches[0], nil
-	}
-	if isPrefixTier {
-		best := finalMatches[0]
-		for _, v := range finalMatches[1:] {
-			if registry.CompareVersion(v, best) > 0 {
-				best = v
-			}
-		}
-		return best, nil
-	}
-	return "", fmt.Errorf("版本 %q 有多个已安装版本匹配，请使用完整版本号或目录名: %s", version, strings.Join(finalMatches, ", "))
+	return runtime.ResolveInstalledVersion(candidates, tool, version)
 }
 
 // installer 组装一个 Installer（依赖与 CLI install 完全一致）。

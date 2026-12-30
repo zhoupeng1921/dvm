@@ -7,8 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"gitee.com/zhoushouyi/dvm/internal/state"
-	"gitee.com/zhoushouyi/dvm/internal/system"
+	"gitee.com/zhoushouyi/dvm/internal/app"
 )
 
 // currentCmd 实现 `dvm current [tool]`。
@@ -33,39 +32,39 @@ var currentCmd = &cobra.Command{
   dvm current jdk       # 仅显示 jdk 的激活版本（适合脚本解析）`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		paths := system.NewPathsResolver(system.NewOSHomeResolver())
-		p, err := paths.Paths()
+		svc := app.NewDefault()
+		eff, proj, err := svc.EffectiveVersions()
 		if err != nil {
-			return fmt.Errorf("解析路径失败: %w", err)
+			return err
 		}
-		store := state.NewStore(p.StateFile)
-		st, err := store.Load()
-		if err != nil {
-			return fmt.Errorf("加载状态失败: %w", err)
+		if proj != nil {
+			for _, w := range proj.Warnings {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Warning: 项目配置 %s: %s\n", proj.File, w)
+			}
 		}
 
 		out := cmd.OutOrStdout()
 
-		// 单工具查询模式
+		// 单工具查询模式（输出保持 "tool version" 便于脚本解析，不附加来源后缀）
 		if len(args) == 1 {
 			target := strings.TrimSpace(args[0])
-			ver, ok := st.Active[target]
-			if !ok || ver == "" {
+			ev, ok := eff[target]
+			if !ok || ev.Version == "" {
 				fmt.Fprintf(out, "No active version for %s.\n", target)
 				return nil
 			}
-			fmt.Fprintf(out, "%s %s\n", target, ver)
+			fmt.Fprintf(out, "%s %s\n", target, ev.Version)
 			return nil
 		}
 
-		// 全量输出模式：跳过空版本条目（防止残缺单行）
-		if len(st.Active) == 0 {
+		// 全量输出模式：跳过空版本条目；项目覆盖的工具在行尾标注来源
+		if len(eff) == 0 {
 			fmt.Fprintln(out, "No active runtime.")
 			return nil
 		}
-		tools := make([]string, 0, len(st.Active))
-		for t, v := range st.Active {
-			if v == "" {
+		tools := make([]string, 0, len(eff))
+		for t, ev := range eff {
+			if ev.Version == "" {
 				continue
 			}
 			tools = append(tools, t)
@@ -76,7 +75,12 @@ var currentCmd = &cobra.Command{
 		}
 		sort.Strings(tools)
 		for _, t := range tools {
-			fmt.Fprintf(out, "%s %s\n", t, st.Active[t])
+			ev := eff[t]
+			line := fmt.Sprintf("%s %s", t, ev.Version)
+			if ev.Source != "global" {
+				line += fmt.Sprintf("  (%s)", ev.Source)
+			}
+			fmt.Fprintln(out, line)
 		}
 		return nil
 	},

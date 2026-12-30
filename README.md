@@ -54,6 +54,12 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
    - 顶栏显示 `DVM_HOME` 根目录；统计卡展示已安装工具数、版本数、已激活数、可安装工具数。
    - 启动或刷新时若发现"幽灵激活项"（`state.json` 激活的版本目录已不存在），会自动清除该激活项并弹出提示。
 
+   **项目（页面顶部卡片）**
+   - 每个项目 = 一组工具版本（如 `my-web = node@22.20.0 jdk@21.0.10`），存于 `~/.dvm/groups.json`。
+   - **新增项目**：点右上「＋ 新增项目」→ 填项目名 → 选「工具 + 版本」后点「＋ 添加到项目」，逐个加入需要的工具（已添加的显示为标签，可点 × 移除）→ 保存项目。不会一次把所有工具全部铺开。
+   - **切换**：点项目卡片上的「切换」，项目内所有工具一次性生效，**全局生效**（等价 `dvm project use <项目名>`）；垃圾桶删除项目。
+   - **按目录自动切换**：点项目卡片「绑定到目录…」，在弹出的路径框中填/选项目文件夹（默认填入 `dvm ui` 启动目录，可改成任意已存在的目录），会在该目录写入 `.dvm.toml`（`group = 项目名`）；之后进入该目录（或子目录）执行 node / java 等命令自动使用该项目的版本，不影响其他目录。若绑定的是当前目录，卡片显示「已绑定当前目录」和「取消绑定」按钮，上方蓝色「项目配置」横幅展示当前目录绑定及解析结果。
+
 2. **左栏「已安装的运行时」**
    - 顶部输入框按工具 / 版本过滤；「刷新」重新扫描 `~/.dvm/runtimes`。
    - 每个版本右侧：「切换」= 激活该版本（等价 `dvm use`）；垃圾桶按钮 = 移除该版本（先弹确认框）。
@@ -94,6 +100,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 - **动态配置**：版本号和下载 URL 均从外部配置或远程 API 动态获取，代码中不包含任何硬编码。
 - **本地 Web 控制台**：`dvm ui` 启动的浏览器页面覆盖安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断等常用操作，安装与更新实时输出进度、可取消。
 - **Shim 硬链接瘦身**：同卷 shim 默认硬链接到 `dvm.exe`（N 个 shim 只占一份体积），旧的整份副本会在下次 `use` / `install` 时自动迁移为硬链接。
+- **分组与按项目切换**：把 node / jdk 等多个工具版本存为命名分组（`~/.dvm/groups.json`），`dvm group use <组名>` 一键切换；项目根目录放 `.dvm.toml`（引用 group 和/或直接写 `[tools]`），shim 执行命令时自动从当前目录向上查找并优先使用项目版本，进入项目即自动切换，`dvm current` / `dvm list` 同样显示项目生效版本与来源。
 - **状态自愈**：`state.json` 中指向已不存在目录的"幽灵激活项"会在 `dvm ui` 启动或刷新时自动清除并给出提示。
 - **下载稳健性**：下载自动重试（瞬态网络错误 / 5xx，最多 3 次），页面可随时取消；选了国内镜像失败时会自动回退官方源重试一次。
 - **校验与自更新**：发布包附带 `SHA256SUMS.txt` 与 `latest.json`；`install.bat` 安装前校验 `dvm.exe` 的 SHA256；`dvm self-update` 拉取最新发布清单、SHA256 校验后原子替换 `dvm.exe`（旧版保留为 `.old` 便于回退，失败自动回滚）并重链 shim 硬链接。
@@ -212,6 +219,45 @@ dvm prune [--all|-a]        # 清理旧版本：默认 keep=2、dry-run
 dvm prune -a --force        # 真正执行（--keep N 调整保留数量）
 dvm prune jdk@11 -f         # 精确删除指定版本（非激活版本）
 ```
+
+#### 项目 = 工具版本组合，按项目切换（project）
+
+最直观的用法：**新增项目（选工具 + 指定版本）→ 切换 / 绑定目录**。
+
+```bash
+dvm project add my-web node@22 jdk@21   # 新增项目：选择工具并指定版本（版本可写前缀，解析为已安装最高匹配）
+dvm project list                        # 查看所有项目（匹配当前全局激活的标 [当前]）
+dvm project use my-web                  # 切换到该项目：项目内所有工具一次性切换
+dvm project bind my-web                 # 绑定当前目录：写入 .dvm.toml，进入目录自动使用该项目
+dvm project bind my-web --dir D:\code\web  # 绑定到指定项目目录
+dvm project unbind                      # 取消当前目录的项目绑定（无 [tools] 时删除 .dvm.toml）
+dvm project remove my-web               # 删除项目
+```
+
+也可以直接在当前目录生成/查看配置文件：
+
+```bash
+dvm project init --group my-web         # 在当前目录 .dvm.toml 引用项目 my-web
+dvm project init node@18 jdk@21         # 直接指定工具版本
+dvm project init                        # 把当前已激活的整套版本写入 .dvm.toml
+dvm project show                        # 查看当前目录向上找到的 .dvm.toml 与生效版本
+```
+
+等价别名：`dvm group create/list/use/remove/save`（与 `project add/list/use/remove` 共享 `~/.dvm/groups.json`；`dvm group save <name>` 可把当前已激活的整套版本保存为项目）。
+
+`.dvm.toml` 示例（放在项目根目录，提交进仓库即可团队共享）：
+
+```toml
+group = "my-web"      # 可选：引用 ~/.dvm/groups.json 中的项目
+
+[tools]               # 可选：直接指定版本，优先级高于 group 同名工具
+node = "18"
+jdk = "21"
+```
+
+生效优先级（逐工具）：项目 `[tools]` > 项目引用的 group > 全局 `state.json`。  
+shim 每次执行命令时从当前目录逐级向上查找最近的 `.dvm.toml`，命中即优先使用项目版本；  
+项目指定的版本未安装时回退全局激活版本并在 stderr 提示；项目文件损坏时忽略并回退全局。`dvm current` / `dvm list` 会显示项目生效版本及来源（`project` / `group:<名>`）。
 
 #### 更新 DVM 自身（self-update）
 

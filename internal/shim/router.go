@@ -9,10 +9,14 @@ import (
 	"strings"
 
 	"gitee.com/zhoushouyi/dvm/internal/binmap"
+	"gitee.com/zhoushouyi/dvm/internal/group"
 	runtimelib "gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
 )
+
+// getwd 包装 os.Getwd，便于测试注入项目目录（不改变进程真实工作目录）。
+var getwd = os.Getwd
 
 // ExecFunc 执行目标二进制并返回退出码与错误。
 // 抽象为函数类型，便于测试注入 fake 替身，避免真实 exec 替换测试进程。
@@ -83,6 +87,29 @@ func (r *defaultRouter) Route(progName string, args []string) (int, error) {
 		return 1, fmt.Errorf("加载 state 失败: %w", err)
 	}
 	version := state.GetActive(st, tool)
+
+	// 项目级自动切换：从当前目录向上查找最近的 .dvm.toml，
+	// 命中则优先使用项目配置（[tools] > 引用的分组 > 全局 state.json）。
+	if wd, werr := getwd(); werr == nil {
+		ctx, cerr := group.LoadContext(wd, p.GroupsPath())
+		if cerr != nil {
+			fmt.Fprintf(os.Stderr, "dvm: 忽略项目配置 .dvm.toml（解析失败）: %v\n", cerr)
+		} else if ctx != nil {
+			for _, w := range ctx.Warnings {
+				fmt.Fprintf(os.Stderr, "dvm: 项目配置 %s: %s\n", ctx.File, w)
+			}
+			if e, ok := ctx.Entries[tool]; ok {
+				if resolved, rerr := group.ResolveVersion(p, tool, e.Version); rerr == nil {
+					version = resolved
+				} else if version != "" {
+					fmt.Fprintf(os.Stderr, "dvm: 项目配置指定 %s@%s 未安装（%s），回退全局激活版本 %s\n", tool, e.Version, ctx.File, version)
+				} else {
+					return 1, fmt.Errorf("项目配置 %s 指定 %s@%s 未安装，请先运行: dvm install %s@%s", ctx.File, tool, e.Version, tool, e.Version)
+				}
+			}
+		}
+	}
+
 	if version == "" {
 		return 1, fmt.Errorf("%s 未激活，请运行: dvm use %s@<version>", tool, tool)
 	}

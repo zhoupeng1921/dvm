@@ -71,7 +71,7 @@ func TestVersionCmd_PrintsVersion(t *testing.T) {
 }
 
 func TestRootCmd_HasAllSubcommands(t *testing.T) {
-	cases := []string{"version", "init", "doctor", "list", "use", "current", "install", "uninstall", "registry", "shim", "env", "update", "self-update"}
+	cases := []string{"version", "init", "doctor", "list", "use", "current", "install", "uninstall", "registry", "shim", "env", "update", "self-update", "group", "project"}
 	for _, use := range cases {
 		if findCmd(use) == nil {
 			t.Errorf("root 缺少子命令: %s", use)

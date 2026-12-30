@@ -61,6 +61,36 @@ dvm search node --limit 30  最多显示 30 条（-n/--limit，0=全部）
 dvm search node >=20        只显示 >=20 的版本（版本下限过滤）
 dvm search jdk 21           只看 21.x（版本前缀过滤）
 
+## 三·五、项目 = 工具版本组合（project / group）
+
+把多个工具版本组合成一个项目（如 my-web = node@22 + jdk@21），一键切换；绑定目录后在项目根目录写入 .dvm.toml，进入项目即自动按项目切换（shim 每次执行命令时从当前目录向上查找最近的 .dvm.toml）。
+
+    dvm project add <name> <tool@ver>...     # 新增项目：选择工具并指定版本（版本可写前缀，如 dvm project add my-web node@22 jdk@21）
+    dvm project list                         # 列出所有项目（与当前全局激活匹配的标 [当前]）
+    dvm project use <name>                   # 切换到该项目（项目内工具先全部解析成功才写入，避免部分切换）
+    dvm project bind <name>                  # 绑定当前目录：写入 .dvm.toml（group = name），进入目录自动生效
+    dvm project bind <name> --dir <path>     # 绑定到指定目录（该目录必须已存在）
+    dvm project unbind                       # 取消当前目录的项目绑定（清除 group；无 tools 时删除 .dvm.toml）
+    dvm project remove <name>                # 删除项目
+    dvm project save <name>                  # 把当前已激活的整套版本保存为项目
+
+    dvm project init [--group <name>] [--force] [<tool@ver>...]   # 在当前目录创建 .dvm.toml（引用项目或直接写版本）
+    dvm project show                         # 查看当前目录向上找到的 .dvm.toml、解析结果与生效版本
+
+等价别名（共享 ~/.dvm/groups.json）：dvm group create/list/use/remove/save。
+
+.dvm.toml 示例：
+
+    group = "modern"        # 可选：引用 ~/.dvm/groups.json 中的分组
+
+    [tools]                 # 可选：直接指定版本，优先级高于 group 同名工具
+    node = "18"
+    jdk = "21"
+
+生效优先级（逐工具）：项目 [tools] > 项目引用的 group > 全局 state.json；
+项目指定版本未安装时回退全局激活版本并提示；dvm current / dvm list 显示项目生效版本与来源。
+（dvm ui 页面顶部「分组」卡片可查看、切换、保存当前为分组、删除分组，并展示当前目录的项目配置。）
+
 ## 四、环境 / shim / 清理
 
 | 命令 | 说明 |

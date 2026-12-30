@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"gitee.com/zhoushouyi/dvm/internal/app"
 	"gitee.com/zhoushouyi/dvm/internal/runtime"
 	"gitee.com/zhoushouyi/dvm/internal/state"
 	"gitee.com/zhoushouyi/dvm/internal/system"
@@ -41,10 +42,28 @@ var listCmd = &cobra.Command{
 			return fmt.Errorf("解析路径失败: %w", err)
 		}
 		active := map[string]string{}
-		if st, serr := state.NewStore(p.StateFile).Load(); serr == nil && st != nil {
+		legend := "* = currently in use (dvm use)"
+		if eff, proj, eerr := app.NewDefault().EffectiveVersions(); eerr == nil {
+			overridden := false
+			for tool, ev := range eff {
+				active[tool] = ev.Version
+				if ev.Source != "global" {
+					overridden = true
+				}
+			}
+			if proj != nil {
+				for _, w := range proj.Warnings {
+					fmt.Fprintf(cmd.ErrOrStderr(), "Warning: 项目配置 %s: %s\n", proj.File, w)
+				}
+				if overridden {
+					legend = fmt.Sprintf("* = currently in use (project %s)", proj.File)
+				}
+			}
+		} else if st, serr := state.NewStore(p.StateFile).Load(); serr == nil && st != nil {
+			// 回退：项目配置读取失败时仍展示全局激活版本
 			active = st.Active
 		}
-		printRuntimes(cmd.OutOrStdout(), items, active)
+		printRuntimesWithLegend(cmd.OutOrStdout(), items, active, legend)
 		return nil
 	},
 }
@@ -52,6 +71,12 @@ var listCmd = &cobra.Command{
 // printRuntimes 将运行时列表以树状格式写入 w。
 // 提取为函数便于单元测试。
 func printRuntimes(w io.Writer, items []runtime.Runtime, active map[string]string) {
+	printRuntimesWithLegend(w, items, active, "* = currently in use (dvm use)")
+}
+
+// printRuntimesWithLegend 与 printRuntimes 相同，但可自定义末尾图例
+// （例如项目 .dvm.toml 覆盖时标注项目文件路径）。
+func printRuntimesWithLegend(w io.Writer, items []runtime.Runtime, active map[string]string, legend string) {
 	if len(items) == 0 {
 		fmt.Fprintln(w, "No runtimes installed.")
 		return
@@ -95,7 +120,7 @@ func printRuntimes(w io.Writer, items []runtime.Runtime, active map[string]strin
 	}
 	if marked {
 		fmt.Fprintln(w)
-		fmt.Fprintln(w, "* = currently in use (dvm use)")
+		fmt.Fprintln(w, legend)
 	}
 }
 

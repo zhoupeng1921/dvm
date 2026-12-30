@@ -91,6 +91,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 - **下载更稳**：瞬态网络错误 / 5xx 自动重试（最多 3 次），提示里会给出代理建议；页面可随时取消安装。
 - **JDK 下载源补全**：除 Adoptium 官方与 TUNA 外新增 Oracle CDN 选项（支持 JDK 27 等新 major，自动走 `/archive/`），国内网络也能装新版 JDK。
 - **校验与自更新**：发布包带 `SHA256SUMS.txt`（zip 校验和）与 `latest.json`（self-update 清单）；`install.bat` 安装前校验 `dvm.exe` 的 SHA256；`dvm self-update`（`--check` 只检查、`--force` 强制、`--url` 指定清单）负责后续升级自身。
+- **项目 = 工具版本组合，按项目切换**：`dvm project add my-web node@22 jdk@21` 新增项目（选工具 + 指定版本），`dvm project use my-web` 一键切换，`dvm project bind my-web` 写入当前目录 `.dvm.toml` 后进入目录自动切换；shim 执行命令时自动从当前目录向上查找 `.dvm.toml` 并优先用项目版本，`dvm current` / `dvm list` 也会标出项目生效版本与来源；Web 控制台顶部「项目」卡片支持「＋ 新增项目」（选工具 / 选版本）、切换、设为当前目录、删除与项目配置横幅。
 
 ---
 
@@ -129,6 +130,13 @@ dvm prune -a --force        # 真正执行
 dvm clean cache --force     # 清空下载缓存
 dvm self-update             # 更新 DVM 自身（--check 只检查）
 dvm self-update --check
+
+# 项目（工具版本组合）/ 按项目切换
+dvm project add my-web node@22 jdk@21       # 新增项目：选工具 + 指定版本（版本可写前缀）
+dvm project list                            # 查看所有项目
+dvm project use my-web                      # 一键切换到该项目
+dvm project bind my-web                     # 绑定当前目录（写 .dvm.toml），进入项目自动生效
+dvm project show                            # 查看项目配置与生效版本
 
 # 下载源
 dvm jdk download oracle     # 常用的镜像/官方源预设

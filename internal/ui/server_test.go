@@ -70,6 +70,69 @@ type fakeBackend struct {
 	// 真实版本核对
 	realVersions    []app.RealVersion
 	realVersionsErr error
+
+	// 分组
+	groupUseName     string
+	groupUseRes      []app.UseResult
+	groupUseErr      error
+	groupSaveName    string
+	groupSaveErr     error
+	groupCreateName  string
+	groupCreateTools map[string]string
+	groupCreateErr   error
+	groupRemoveName  string
+	groupRemoveErr   error
+	groupBindName    string
+	groupBindDir     string
+	groupBindRes     *app.ProjectView
+	groupBindErr     error
+	groupUnbindCnt   int
+	groupUnbindErr   error
+}
+
+func (f *fakeBackend) GroupUnbind() error {
+	f.groupUnbindCnt++
+	return f.groupUnbindErr
+}
+
+func (f *fakeBackend) GroupBindDir(name, dir string) (*app.ProjectView, error) {
+	f.groupBindName, f.groupBindDir = name, dir
+	if f.groupBindErr != nil {
+		return nil, f.groupBindErr
+	}
+	if f.groupBindRes != nil {
+		return f.groupBindRes, nil
+	}
+	return &app.ProjectView{File: ".dvm.toml", Group: name}, nil
+}
+
+func (f *fakeBackend) GroupUse(_ context.Context, name string) ([]app.UseResult, error) {
+	f.groupUseName = name
+	if f.groupUseErr != nil {
+		return nil, f.groupUseErr
+	}
+	return f.groupUseRes, nil
+}
+
+func (f *fakeBackend) GroupSave(name string) (*app.GroupView, error) {
+	f.groupSaveName = name
+	if f.groupSaveErr != nil {
+		return nil, f.groupSaveErr
+	}
+	return &app.GroupView{Name: name, Matched: true}, nil
+}
+
+func (f *fakeBackend) GroupCreate(name string, tools map[string]string) (*app.GroupView, error) {
+	f.groupCreateName, f.groupCreateTools = name, tools
+	if f.groupCreateErr != nil {
+		return nil, f.groupCreateErr
+	}
+	return &app.GroupView{Name: name, Tools: tools}, nil
+}
+
+func (f *fakeBackend) GroupRemove(name string) error {
+	f.groupRemoveName = name
+	return f.groupRemoveErr
 }
 
 func (f *fakeBackend) RealVersions(_ context.Context) ([]app.RealVersion, error) {

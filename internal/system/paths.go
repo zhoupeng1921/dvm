@@ -24,6 +24,15 @@ func (p DvmPaths) RuntimePath(tool, version string) string {
 	return filepath.Join(p.Runtimes, tool, version)
 }
 
+// GroupsPath 返回分组定义文件（~/.dvm/groups.json）的绝对路径。
+// 使用 Root 派生而非独立字段，兼容只填 Root 的测试构造。
+func (p DvmPaths) GroupsPath() string {
+	return filepath.Join(p.Root, FileGroupsName)
+}
+
+// FileGroupsName 是分组定义文件名。
+const FileGroupsName = "groups.json"
+
 // PathsResolver 解析 DVM 工作目录路径。
 type PathsResolver interface {
 	// Paths 返回当前用户对应的 DVM 路径集合。

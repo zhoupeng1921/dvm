@@ -52,6 +52,13 @@ type Backend interface {
 	UpdateCheck(ctx context.Context, tool string) (*app.UpdateCheckReport, error)
 	Update(ctx context.Context, spec string, force bool, progress func(line string)) (*app.UpdateResult, error)
 	RealVersions(ctx context.Context) ([]app.RealVersion, error)
+	// 分组：按组切换 / 保存当前激活 / 创建 / 删除
+	GroupUse(ctx context.Context, name string) ([]app.UseResult, error)
+	GroupSave(name string) (*app.GroupView, error)
+	GroupCreate(name string, tools map[string]string) (*app.GroupView, error)
+	GroupRemove(name string) error
+	GroupBindDir(name, dir string) (*app.ProjectView, error)
+	GroupUnbind() error
 }
 
 // Server 处理 UI 的 HTTP 请求。
@@ -101,6 +108,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	// 真实版本核对：直接执行 java -version / mvn -v / go version 等
 	mux.HandleFunc("/api/realversions", s.handleRealVersions)
+	// 分组：按组切换 / 保存当前为分组 / 创建 / 删除
+	mux.HandleFunc("/api/group/use", s.handleGroupUse)
+	mux.HandleFunc("/api/group/save", s.handleGroupSave)
+	mux.HandleFunc("/api/group/create", s.handleGroupCreate)
+	mux.HandleFunc("/api/group/remove", s.handleGroupRemove)
+	mux.HandleFunc("/api/group/bind", s.handleGroupBind)
+	mux.HandleFunc("/api/group/unbind", s.handleGroupUnbind)
 	return s.guard(mux)
 }
 
