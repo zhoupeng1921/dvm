@@ -231,7 +231,7 @@ func newRuntimeMirrorRemoveCmd(tool, label string) *cobra.Command {
 }
 
 func init() {
-	for _, tool := range []string{"node", "go", "python", "rust", "php", "pip", "yarn", "pnpm"} {
+	for _, tool := range []string{"node", "go", "python", "rust", "php", "pip", "uv", "yarn", "pnpm", "maven"} {
 		rootCmd.AddCommand(newRuntimeCmd(tool))
 	}
 }

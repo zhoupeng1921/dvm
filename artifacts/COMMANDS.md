@@ -1,11 +1,30 @@
 # DVM 命令参考（COMMANDS.md）
 
-DVM（Developer Version Manager）是一个开发环境版本管理工具，
-统一管理 jdk / node / go / python / maven / rust / pnpm / yarn 等工具的多个版本。
+DVM（Developer Version Manager）是一个开发环境版本管理工具，内置支持 11 种工具：
+**jdk / maven / node / go / python / rust / php / pip / uv / yarn / pnpm**，
+每个工具可安装、切换、卸载多个独立版本。
 
 本文件与 README.md 同步维护，打包时由 package.ps1 放入 zip 根目录（COMMANDS.md）。
 
 ---
+
+## 支持的工具（完整清单）
+
+| 工具名 | 管理内容 / 主要命令 | 版本来源（默认） | 内置下载源（官方 + 国内镜像） |
+| --- | --- | --- | --- |
+| jdk | Java JDK（java / javac / jar 等） | Adoptium Temurin 实时 API；可选 Oracle CDN | 官方 Adoptium；清华 TUNA、Oracle CDN |
+| maven | Apache Maven（mvn / mvnDebug） | Apache dlcdn 目录动态发现版本 | 官方 dlcdn；阿里云、清华 TUNA、华为云（保留全部历史版本） |
+| node | Node.js（node / npm / npx） | nodejs.org 实时索引 | 官方 nodejs.org；清华 TUNA、阿里云 |
+| go | Go 工具链（go / gofmt） | go.dev/dl 实时索引 | 官方 go.dev；阿里云、中科大 USTC |
+| python | CPython（python / pip 等） | python.org 实时索引 | 官方 python.org；清华 TUNA |
+| rust | Rust 工具链（rustc / cargo 等） | static.rust-lang.org 实时索引 | 官方；中科大 USTC |
+| php | PHP | windows.php.net 实时索引 | 官方源（可自定义镜像） |
+| pip | Python 包管理器 pip | PyPI JSON API 实时索引 | 官方 PyPI；阿里云、清华 TUNA |
+| uv | uv（Python 包 / 环境管理器） | GitHub Releases 实时索引 | 官方 GitHub；默认 gh-proxy 加速（可切 official） |
+| yarn | Yarn 包管理器（依赖 node） | npm registry 实时索引 | 官方 npm registry；npmmirror |
+| pnpm | pnpm 包管理器（依赖 node） | npm registry 实时索引 | 官方 npm registry；npmmirror |
+
+说明：npm / npx 随 node 版本自带不单独管理；mvn 使用当前激活的 jdk；下载源指工具安装包下载源，不含 Maven settings.xml 等依赖仓库镜像。
 
 ## 一、基础命令
 
@@ -27,7 +46,7 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，
 先看 DVM 记录的激活版本，再看 shim 实际路由到的真实程序：
 
     dvm list                 # 所有已安装版本（* 标记当前激活）
-    dvm current jdk          # 当前激活版本（可换成 maven / go / node / python / php / pnpm / yarn）
+    dvm current jdk          # 当前激活版本（可换成 maven / node / go / python / rust / php / pip / uv / yarn / pnpm）
     dvm shim list            # 已生成 shim 的工具
     java -version            # jdk（javac -version）
     mvn -v                   # maven（首行同时显示所用 Java 版本）
@@ -89,7 +108,7 @@ dvm search jdk 21           只看 21.x（版本前缀过滤）
 
 生效优先级（逐工具）：项目 [tools] > 项目引用的 group > 全局 state.json；
 项目指定版本未安装时回退全局激活版本并提示；dvm current / dvm list 显示项目生效版本与来源。
-（dvm ui 页面顶部「分组」卡片可查看、切换、保存当前为分组、删除分组，并展示当前目录的项目配置。）
+（dvm ui 页面顶部「项目」卡片可新增项目（逐个选工具+版本）、切换、绑定到任意目录/取消绑定、删除项目，并展示当前目录的项目配置。）
 
 ## 四、环境 / shim / 清理
 
@@ -102,17 +121,25 @@ dvm search jdk 21           只看 21.x（版本前缀过滤）
 | dvm clean binmap [--force] | 预览/重置 binmap.json |
 | dvm clean all [--force] | 预览/清理 cache + shims + binmap |
 
-## 五、下载源 / 镜像配置（jdk / node / go / python / maven / rust / pnpm / yarn）
+## 五、下载源 / 镜像配置（全部 11 种工具）
 
-每个工具同构：
+每个工具同构（`jdk` 使用 `dvm jdk ...`，其余工具使用各自的工具名）：
 
-dvm <tool> api <url>              设置官方元数据 API 基地址
-dvm <tool> download <sel>         设置下载源：official / 镜像名 / 完整 URL
-dvm <tool> mirror list            列出内置预设 + 自定义镜像
-dvm <tool> mirror add <n> <url>   添加/覆盖自定义镜像
-dvm <tool> mirror remove <name>   移除自定义镜像
+    dvm <tool> api <url>              设置官方元数据 API 基地址
+    dvm <tool> download <sel>         设置下载源：official / 镜像名 / 完整 URL
+    dvm <tool> mirror list            列出内置预设 + 自定义镜像
+    dvm <tool> mirror add <n> <url>   添加/覆盖自定义镜像
+    dvm <tool> mirror remove <name>   移除自定义镜像
 
-JDK 使用 dvm jdk ...（Adoptium API），其余工具使用 dvm node/go/python/maven/rust/pnpm/yarn ...。
+支持的工具名：`jdk`、`maven`、`node`、`go`、`python`、`rust`、`php`、`pip`、`uv`、`yarn`、`pnpm`。示例：
+
+    dvm jdk mirror list                # JDK（Adoptium API / Oracle CDN / TUNA）
+    dvm maven mirror list              # maven 内置镜像：aliyun / tuna / huaweicloud
+    dvm maven download huaweicloud     # 华为云保留全部历史版本；official 只保留当前版本
+    dvm node download tuna             # node 切清华 TUNA
+    dvm uv download official           # uv 默认 gh-proxy，可切回 official
+
+maven 版本列表按当前下载源动态发现；非官方镜像不提供 `.sha512` 校验文件的历史版本安装时会跳过校验并告警。
 
 ## 六、provider / registry 配置
 

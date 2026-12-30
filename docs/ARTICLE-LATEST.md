@@ -4,7 +4,7 @@
 > 想先了解 DVM 的基础定位与 CLI 全量命令，可先读旧版介绍：《DVM - Developer Version Manager（开发者多版本管理工具）》：
 > <https://blog.csdn.net/qq_23975117/article/details/164629257?spm=1011.2124.3001.6209>
 
-**DVM（Developer Version Manager）** 是一个 Go 编写的跨平台开发环境版本管理工具：统一管理 JDK / Node.js / Go / Python / PHP / pip / Maven / pnpm / yarn / Rust 等多个版本，每个版本独立安装到 `~/.dvm/runtimes`，通过 shim 路由命令，不污染系统目录、不修改系统环境变量之外的任何东西。
+**DVM（Developer Version Manager）** 是一个 Go 编写的跨平台开发环境版本管理工具，内置支持 **11 种工具**：`jdk`、`maven`、`node`、`go`、`python`、`rust`、`php`、`pip`、`uv`、`yarn`、`pnpm`，每个工具可安装多个独立版本到 `~/.dvm/runtimes`，通过 shim 路由命令，不污染系统目录、不修改系统环境变量之外的任何东西。
 
 项目地址：<https://gitee.com/zhoushouyi/dvm>（Apache-2.0）
 
@@ -57,7 +57,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
   - 每个工具卡片头部下方会显示**真实版本**：页面直接执行 `java -version` / `mvn -v` / `go version` / `node -v` / `python --version` / `php -v`，把激活版本的实际输出显示在对应工具下面（不用自己开终端敲命令）；左上角「检查版本」可重跑，切换版本后自动更新。
 - **右栏「安装新版本」**：
   - 选择工具（会记住上次选择），输入版本或前缀（如 `3` / `3.9`）即实时搜索过滤版本标签（如 python 输入 `3.1` 列出 3.1x 全部版本，也支持 `>=11` 与片段包含匹配），也可以直接点下方版本标签；
-  - 「下载源」下拉按工具列出官方源与内置国内镜像（jdk：TUNA / Oracle CDN，go：阿里云 / 中科大，python：TUNA，uv：gh-proxy……），选完立即写入 `~/.dvm/config.toml`，等价 `dvm <tool> download`；
+  - 「下载源」下拉按工具列出官方源与内置国内镜像（jdk：TUNA / Oracle CDN，maven：阿里云 / 清华 / 华为云，go：阿里云 / 中科大，python：TUNA，uv：gh-proxy……），选完立即写入 `~/.dvm/config.toml`，等价 `dvm <tool> download`；maven 版本列表按当前下载源动态发现（华为云包含全部历史版本）；
   - 点「安装」后下方日志区实时输出进度与百分比（SSE），**进行中可随时点「取消安装」**中断下载；
   - 选了国内镜像失败时，会自动改回官方源再试一次；安装完成自动刷新左侧列表。
 

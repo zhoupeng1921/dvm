@@ -2,6 +2,32 @@
 
 # DVM — 开发环境多版本管理工具
 
+## 支持的工具（完整清单）
+
+DVM 开箱即用支持以下 **11 种工具**。表中「工具名」就是命令里使用的名字（如 `dvm install jdk@21`、`dvm current maven`）：
+
+| 工具名 | 管理内容 / 主要命令 | 版本来源（默认） | 内置下载源（官方 + 国内镜像） |
+| --- | --- | --- | --- |
+| `jdk` | Java 开发工具包（`java`、`javac`、`jar` 等） | Adoptium Temurin 实时 API；可选 Oracle JDK CDN | 官方 Adoptium；清华 TUNA、Oracle CDN |
+| `maven` | Apache Maven（`mvn`、`mvnDebug`），运行时使用当前激活的 `jdk` | Apache 官方 dlcdn 目录动态发现版本 | 官方 dlcdn；阿里云、清华 TUNA、华为云（华为云保留全部历史版本） |
+| `node` | Node.js（`node`、`npm`、`npx`） | nodejs.org 实时索引 | 官方 nodejs.org；清华 TUNA、阿里云 |
+| `go` | Go 工具链（`go`、`gofmt`） | go.dev/dl 实时索引 | 官方 go.dev；阿里云、中科大 USTC |
+| `python` | CPython（`python`、`pip` 等） | python.org/ftp/python 实时索引 | 官方 python.org；清华 TUNA |
+| `rust` | Rust 工具链（`rustc`、`cargo` 等） | static.rust-lang.org/dist 实时索引 | 官方 static.rust-lang.org；中科大 USTC |
+| `php` | PHP（`php` 等） | windows.php.net 实时索引 | 官方源（可自定义镜像） |
+| `pip` | Python 包管理器 `pip` | PyPI JSON API 实时索引 | 官方 PyPI；阿里云、清华 TUNA |
+| `uv` | uv（Python 包 / 环境管理器） | GitHub Releases 实时索引 | 官方 GitHub；默认走 gh-proxy 加速（可切回 official） |
+| `yarn` | Yarn 包管理器（JS 脚本，依赖 `node`） | npm registry 实时索引 | 官方 npm registry；npmmirror（淘宝） |
+| `pnpm` | pnpm 包管理器（JS 脚本，依赖 `node`） | npm registry 实时索引 | 官方 npm registry；npmmirror（淘宝） |
+
+说明：
+
+- **工具名规则**：Java 用 `jdk`（不是 `java`）；Maven 用 `maven`。`npm` / `npx` 随 `node` 版本自带，不单独管理；`mvn` 使用当前激活的 `jdk`。
+- **下载源含义**：这里管理的是「工具自身的安装包从哪下载」，不是依赖仓库镜像（例如 Maven 的 `settings.xml` 仓库镜像、npm/pip 的依赖源不在 DVM 管理范围）。
+- **切换下载源**：Web 控制台的「下载源」下拉框，或 CLI 的 `dvm <tool> download <official|镜像名|URL>`、`dvm <tool> mirror list`（`jdk` 用 `dvm jdk ...`；其余工具均同构支持）。
+- **未列出的工具**：没有内置实时源 / 镜像预设（例如 .NET、Ruby、Deno 等），可用 `dvm provider add` 接入自定义 YAML provider，但不在开箱即用范围内。
+- **平台**：Windows 10/11 已完整验证（一键安装 + shim + PATH）；Linux/macOS 为主要设计目标，shim 目前主要在 Windows 验证。
+
 ## 最简单的用法（3 步）
 
 1. **下载安装包**：[dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip)（Gitee 打开后点「下载」，约 7.4 MB）
@@ -23,7 +49,9 @@
 
 ## 这是什么
 
-**DVM（Developer Version Manager）** 是一个使用 **Go 1.22+** 编写的跨平台 **开发环境版本管理工具（runtime version manager）**，用于在 Windows 10/11、Linux、macOS 上统一管理 JDK/Java、Node.js、Go、Python、PHP、pip、Maven、pnpm、yarn、Rust 等多种开发工具的不同版本，支持一键查询、安装、切换、卸载，并内置国内镜像（清华 TUNA、中科大 USTC、阿里云、npmmirror）加速下载。项目托管在 `gitee.com/zhoushouyi/dvm`，遵循 Apache-2.0 开源协议。
+**DVM（Developer Version Manager）** 是一个使用 **Go 1.22+** 编写的跨平台 **开发环境版本管理工具（runtime version manager）**，用于在 Windows 10/11、Linux、macOS 上统一管理开发工具的不同版本，支持一键查询、安装、切换、卸载，并内置国内镜像（清华 TUNA、中科大 USTC、阿里云、华为云、npmmirror 等）加速下载。项目托管在 `gitee.com/zhoushouyi/dvm`，遵循 Apache-2.0 开源协议。
+
+**内置支持 11 种工具**：`jdk`、`maven`、`node`、`go`、`python`、`rust`、`php`、`pip`、`uv`、`yarn`、`pnpm`（完整清单见文首「支持的工具」）。
 
 **检索关键词（Keywords）**：`dvm`、`Developer Version Manager`、`runtime version manager`、`多版本管理工具`、`版本切换`、`nvm 替代`、`sdkman 替代`、`asdf 替代`、`JDK 版本管理`、`Node.js 版本管理`、`Python 版本管理`、`Go 版本管理`、`PHP 版本管理`、`Maven 版本管理`、`pnpm/yarn 版本管理`、`Windows 开发环境一键安装`、`国内镜像下载`、`TUNA`、`USTC`、`npmmirror`
 
@@ -68,7 +96,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 
 3. **右栏「安装新版本」**
    - 选择工具（记住上次选择；工具列表仅本地 provider 扫描 + 已配置实时源，不联网不卡顿）；**默认展示最新的 10 个版本**，输入版本信息即实时搜索：`11` 列出 11.x、`3.9` 列出 3.9.x、`>=11` 筛选不低于 11、只记得片段（如 `29`）按包含匹配，清空恢复最新 10 个；点击下方版本标签可快速填入。
-   - 「下载源」下拉按工具列出官方源与内置国内镜像（如 jdk 的 TUNA / Oracle CDN、go 的阿里云 / 中科大、python 的 TUNA、uv 的 gh-proxy 等），选择后立即写入 `~/.dvm/config.toml`（与 `dvm <tool> download` 等价）。
+   - 「下载源」下拉按工具列出官方源与内置国内镜像（如 jdk 的 TUNA / Oracle CDN、maven 的阿里云 / 清华 / 华为云、go 的阿里云 / 中科大、python 的 TUNA、uv 的 gh-proxy 等），选择后立即写入 `~/.dvm/config.toml`（与 `dvm <tool> download` 等价）。maven 的版本列表会按当前下载源动态发现（官方源为当前版本，华为云包含历史版本）。
    - 点「安装」后日志区实时输出进度与百分比；进行中可点「取消安装」中断下载；镜像安装失败会自动改回官方源重试一次；完成后自动刷新左侧列表。
 
 4. **维护中心（页面底部，默认折叠，点标题行「展开 ▾」打开；4 张卡片）**
@@ -89,7 +117,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 | nvm / n        | 只管理 Node.js |
 | sdkman         | 主要面向 JVM 生态 |
 | asdf           | 插件化，配置成本较高 |
-| **DVM（本项目）** | 一个 CLI 统一管理 jdk/node/go/python/php/pip/maven/pnpm/yarn 等多种运行时，内置国内镜像，Windows 一键安装 |
+| **DVM（本项目）** | 一个 CLI / Web 控制台统一管理 jdk/maven/node/go/python/rust/php/pip/uv/yarn/pnpm 共 11 种工具，内置国内镜像，Windows 一键安装 |
 
 ## 核心特性
 
@@ -121,7 +149,7 @@ dvm
 │   ├── app              # 应用服务层（CLI 与 Web UI 共用同一套业务动作）
 │   ├── ui               # dvm ui 本地 Web 服务 + 内嵌单页控制台
 │   └── ...
-├── registry             # 工具 registry YAML（jdk/node/go/python/php/pip/maven）
+├── registry             # 工具 registry YAML（jdk/maven/node/go/python/php/pip/uv；其余走实时源）
 ├── tests                # 离线冒烟 / 本地假 registry E2E 脚本与说明
 ├── artifacts            # 一键安装/卸载脚本（install.bat 等）
 ├── verify.ps1           # 一键验证（go vet + URL 审计 + go test）
