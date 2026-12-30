@@ -57,6 +57,12 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			ra[k] = val
 		}
 	}
+	// self_update_url 为新字段：旧 config.toml 里没有该键时回落到默认发布清单地址，
+	// 保证升级 dvm 后 `dvm self-update` 无需手动改配置即可用。
+	selfUpdateURL := v.GetString("registry.self_update_url")
+	if selfUpdateURL == "" {
+		selfUpdateURL = defaults.Registry.SelfUpdateURL
+	}
 	return &Config{
 		Paths: PathsConfig{
 			Runtimes: v.GetString("paths.runtimes"),
@@ -73,6 +79,7 @@ func (l *viperLoader) Load(configFile string) (*Config, error) {
 			RuntimeAPI:      ra,
 			RuntimeDownload: rd,
 			RuntimeMirrors:  v.GetStringMapString("registry.runtime_mirrors"),
+			SelfUpdateURL:   selfUpdateURL,
 		},
 	}, nil
 }
@@ -99,6 +106,7 @@ func (l *viperLoader) Save(configFile string, cfg *Config) error {
 	v.Set("registry.runtime_api", cfg.Registry.RuntimeAPI)
 	v.Set("registry.runtime_download", cfg.Registry.RuntimeDownload)
 	v.Set("registry.runtime_mirrors", cfg.Registry.RuntimeMirrors)
+	v.Set("registry.self_update_url", cfg.Registry.SelfUpdateURL)
 
 	// viper 的 WriteConfigAs 要求父目录存在。
 	dir := filepath.Dir(configFile)

@@ -14,6 +14,7 @@ DVM（Developer Version Manager）是一个开发环境版本管理工具，
 | dvm | 显示帮助信息（命令列表） |
 | dvm help | 同 dvm，显示帮助 |
 | dvm version | 显示 DVM 版本信息（带 git commit 与构建时间，便于确认当前 dvm.exe 是哪一次构建） |
+| dvm self-update [--check\|-c] [--force\|-f] [--url <manifest>] | 更新 DVM 自身：拉取 dist/latest.json 发布清单 → 下载 zip 并 SHA256 校验 → 原子替换 dvm.exe（旧版保留为 dvm.exe.old，失败回滚）→ 重链 ~/.dvm/shims 硬链接；--check 只检查，--force 强制重装，--url 临时指定清单（默认可在 config.toml 的 registry.self_update_url 覆盖） |
 | dvm doctor | 检查 DVM 环境健康状态（目录/配置是否就绪） |
 | dvm init | 初始化 ~/.dvm 工作目录（幂等，可重复执行） |
 | dvm list | 列出已安装的运行时 |
@@ -99,6 +100,8 @@ dvm registry list             聚合列出所有可安装 tool@version
 - 便携包自带 registry/*.yaml，install.bat 安装时自动复制到 ~/.dvm/registry，
   因此不需要源码即可直接 dvm search jdk / dvm install jdk@21。
 - 每个工具的下载地址来自配置（mirror / api / provider），代码不硬编码任意下载 URL。
+- 发布包完整性：dist/SHA256SUMS.txt 记录 zip 的 SHA256（可用 certutil -hashfile <zip> SHA256 或 Get-FileHash 对比）；
+  install.bat 安装前会校验 dvm.exe 的 SHA256，不匹配即中止；dist/latest.json 为 dvm self-update 的发布清单。
 
 ## 八、快速开始（Windows 便携包）
 

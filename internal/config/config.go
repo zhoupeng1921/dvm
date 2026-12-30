@@ -52,6 +52,10 @@ type RegistryConfig struct {
 	// RuntimeMirrors 是各工具镜像表（扁平）："tool:mirror" -> 镜像基地址。
 	// 内置预设（如 tuna:go / tuna:node 等）自动合并，同名自定义覆盖。
 	RuntimeMirrors map[string]string `toml:"runtime_mirrors" json:"runtime_mirrors"`
+
+	// SelfUpdateURL 是 `dvm self-update` 的发布清单地址（dist/latest.json）。
+	// 可在 config.toml 中覆盖（例如指向自建镜像或内网地址）。
+	SelfUpdateURL string `toml:"self_update_url" json:"self_update_url"`
 }
 
 // DefaultConfig 返回 DVM 默认配置。
@@ -88,6 +92,8 @@ func DefaultConfig() *Config {
 				"uv": "gh-proxy",
 			},
 			RuntimeMirrors:  map[string]string{},
+			// DVM 自身的发布清单（仅描述 dvm 新版本 zip 的地址与校验和，由 package.ps1 生成）。
+			SelfUpdateURL: "https://gitee.com/zhoushouyi/dvm/raw/master/dist/latest.json",
 		},
 	}
 }

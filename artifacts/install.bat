@@ -14,6 +14,8 @@ SET "DVM_DIR=%~dp0"
 IF "%DVM_DIR:~-1%"=="\" SET "DVM_DIR=%DVM_DIR:~0,-1%"
 SET "LOG=%~dp0install.log"
 IF EXIST "%LOG%" DEL /Q "%LOG%" >nul 2>&1
+REM Expected SHA256 of dvm.exe, injected by package.ps1 at packaging time.
+SET "DVM_SHA256=@DVM_EXE_SHA256@"
 
 ECHO ============================================================
 ECHO   DVM Installer
@@ -32,6 +34,26 @@ IF NOT EXIST "%DVM_DIR%\dvm.exe" (
 ECHO   [OK] dvm.exe found.
 ECHO   [OK] dvm.exe found >> "%LOG%"
 
+REM ---- verify dvm.exe SHA256 (skipped only if template placeholder was not replaced) ----
+IF "%DVM_SHA256:~0,1%"=="@" GOTO :SHA_DONE
+SET "ACTUAL_SHA256="
+FOR /F "tokens=*" %%A IN ('certutil -hashfile "%DVM_DIR%\dvm.exe" SHA256 ^| findstr /R /C:"^[0-9a-fA-F][0-9a-fA-F ]*$"') DO (
+    IF NOT DEFINED ACTUAL_SHA256 SET "ACTUAL_SHA256=%%A"
+)
+IF DEFINED ACTUAL_SHA256 SET "ACTUAL_SHA256=%ACTUAL_SHA256: =%"
+IF /I "%ACTUAL_SHA256%"=="%DVM_SHA256%" GOTO :SHA_OK
+ECHO   [ERROR] dvm.exe SHA256 mismatch - file may be corrupted or tampered.
+ECHO   [ERROR] dvm.exe SHA256 mismatch (expected %DVM_SHA256%, got %ACTUAL_SHA256%) >> "%LOG%"
+ECHO.
+ECHO   Press any key to exit ...
+PAUSE >nul
+EXIT /B 1
+
+:SHA_OK
+ECHO   [OK] dvm.exe SHA256 verified.
+ECHO   [OK] dvm.exe SHA256 verified >> "%LOG%"
+
+:SHA_DONE
 ECHO [2/4] Updating user PATH (PowerShell) ...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_path.ps1"
 IF ERRORLEVEL 1 GOTO :PATH_FAIL

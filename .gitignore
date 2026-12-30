@@ -76,8 +76,10 @@ tmp/
 verify.log
 *.log
 *.zip
-# dist/ 下的发布 zip 需要能直接从仓库下载，单独放行（放在 *.zip 之后覆盖忽略规则）
+# dist/ 下的发布 zip / 校验文件 / self-update 清单需要能直接从仓库下载或拉取，单独放行（放在 *.zip 之后覆盖忽略规则）
 !/dist/*.zip
+!/dist/SHA256SUMS.txt
+!/dist/latest.json
 # 旧版本发布包不提交（当前发布包：dist/dvm-v0.2.0-windows-amd64.zip）
 /dist/dvm-v0.1.0-*.zip
 _build_sandbox_*/

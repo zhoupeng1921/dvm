@@ -9,14 +9,19 @@
 #   .\package.ps1 -Version v1.0.0     # inject version into ldflags
 #   .\package.ps1 -OutDir dist        # output zip directory
 #   .\package.ps1 -GoRoot <path>      # pass-through to build.ps1
+#   .\package.ps1 -DownloadBaseUrl https://mirror.example/dvm/dist  # zip URL base in latest.json
 #
-# Result: dist\dvm-<version>-windows-amd64.zip
+# Result:
+#   dist\dvm-<version>-windows-amd64.zip   (dvm.exe + installer scripts + registry)
+#   dist\SHA256SUMS.txt                    (sha256 of the zip)
+#   dist\latest.json                       (manifest consumed by `dvm self-update`)
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
     [string]$Version = "",
     [string]$OutDir = "dist",
-    [string]$GoRoot = ""
+    [string]$GoRoot = "",
+    [string]$DownloadBaseUrl = "https://gitee.com/zhoushouyi/dvm/raw/master/dist"
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,20 +43,24 @@ try {
     $srcExe = Join-Path $RepoRoot "artifacts\dvm.exe"
     if (-not (Test-Path $srcExe)) { throw "dvm.exe not found at $srcExe" }
 
-    # ---- 2. version string ----
-    if (-not $Version) {
-        # Try to read from the binary; fallback to timestamp.
-        $vLine = ""
-        try { $vLine = (& $srcExe version 2>$null | Out-String).Trim() } catch { $vLine = "" }
-        # e.g. "DVM v0.2.0 (commit abc1234, built 2026-12-30T08:00:00Z)" -> 只取版本号 v0.2.0
-        if ($vLine) {
-            $parts = $vLine.Trim() -split '\s+'
-            if ($parts.Count -ge 2 -and $parts[0] -eq 'DVM') {
-                $Version = $parts[1]
-            }
-        }
-        if (-not $Version) { $Version = "v0.0.0-" + (Get-Date -Format "yyyyMMdd-HHmm") }
+    # ---- 2. version / commit / buildTime + dvm.exe sha256 ----
+    $binVersion = ""; $binCommit = ""; $binBuildTime = ""
+    $vLine = ""
+    try { $vLine = (& $srcExe version 2>$null | Out-String).Trim() } catch { $vLine = "" }
+    # e.g. "DVM v0.2.0 (commit abc1234, built 2026-12-30T08:00:00Z)"
+    if ($vLine -match '^DVM\s+(\S+)(?:\s+\(commit\s+([^,\s]+),\s+built\s+(\S+)\))?') {
+        $binVersion = $Matches[1]
+        if ($Matches.Count -gt 2) { $binCommit = $Matches[2] }
+        if ($Matches.Count -gt 3) { $binBuildTime = $Matches[3] }
     }
+    if (-not $Version) { $Version = $binVersion }
+    if (-not $Version) { $Version = "v0.0.0-" + (Get-Date -Format "yyyyMMdd-HHmm") }
+    if (-not $binCommit) {
+        try { $binCommit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Out-String).Trim() } catch { $binCommit = "" }
+    }
+    if (-not $binBuildTime) { $binBuildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }
+    $exeSha256 = (Get-FileHash -Algorithm SHA256 -Path $srcExe).Hash.ToLower()
+    Write-Host ("==> exe sha256 = " + $exeSha256) -ForegroundColor DarkGray
 
     # ---- 3. assemble staging dir ----
     $safeVer = $Version -replace '[^\w.-]', '_'
@@ -69,6 +78,15 @@ try {
         if (-not (Test-Path $src)) { throw "missing $src" }
         Copy-Item -Force $src (Join-Path $stage $s)
     }
+
+    # Inject dvm.exe SHA256 into the staged install.bat (it verifies the exe at install time).
+    $stageBat = Join-Path $stage "install.bat"
+    $batText = [System.IO.File]::ReadAllText($stageBat, [System.Text.Encoding]::UTF8)
+    if ($batText.IndexOf('@DVM_EXE_SHA256@') -lt 0) {
+        throw "artifacts\install.bat is missing the @DVM_EXE_SHA256@ placeholder"
+    }
+    $batText = $batText.Replace('@DVM_EXE_SHA256@', $exeSha256)
+    [System.IO.File]::WriteAllText($stageBat, $batText, (New-Object System.Text.UTF8Encoding($false)))
 
     # Built-in YAML providers (????????????????? ~/.dvm/registry)
     $regSrc = Join-Path $RepoRoot "registry"
@@ -109,6 +127,8 @@ UNINSTALL:
 NOTES:
   - All runtime tools are stored under %USERPROFILE%\.dvm\runtimes.
   - Switching versions: dvm use <tool>@<version>   e.g. dvm use jdk@21
+  - install.bat verifies the SHA256 of dvm.exe before installing.
+  - Update DVM itself later: dvm self-update   (or: dvm self-update --check)
   - Full help: dvm help
 "@
     Set-Content -Path (Join-Path $stage "README.txt") -Value $readme -Encoding ASCII
@@ -137,11 +157,35 @@ NOTES:
     }
 
     $sizeMB = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+    $zipSha256 = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLower()
+
+    # ---- 5. checksum file + self-update manifest (both committed under dist/) ----
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $sumsPath = Join-Path $outAbs "SHA256SUMS.txt"
+    $sumsText = $zipSha256 + "  " + $zipName + "`n"
+    [System.IO.File]::WriteAllText($sumsPath, $sumsText, $utf8NoBom)
+
+    $zipUrl = ($DownloadBaseUrl.TrimEnd('/')) + "/" + $zipName
+    $manifest = [ordered]@{
+        version   = $Version
+        commit    = $binCommit
+        buildTime = $binBuildTime
+        url       = $zipUrl
+        sha256    = $zipSha256
+    }
+    $manifestPath = Join-Path $outAbs "latest.json"
+    $manifestJson = ($manifest | ConvertTo-Json -Depth 4) + "`n"
+    [System.IO.File]::WriteAllText($manifestPath, $manifestJson, $utf8NoBom)
+
     Write-Host ""
     Write-Host "====== PACKAGE SUCCESS ======" -ForegroundColor Green
     Write-Host ("  zip     : " + $zipPath)
-    Write-Host ("  version : " + $Version)
+    Write-Host ("  version : " + $Version + "  commit = " + $binCommit + "  built = " + $binBuildTime)
     Write-Host ("  size    : " + $sizeMB + " MB")
+    Write-Host ("  sha256  : " + $zipSha256)
+    Write-Host ("  sums    : " + $sumsPath)
+    Write-Host ("  manifest: " + $manifestPath)
+    Write-Host ("  exe hash: " + $exeSha256 + " (injected into staged install.bat)")
     Write-Host "  contents: dvm.exe, install.bat, uninstall.bat, install_path.ps1, uninstall_path.ps1, README.txt, version.txt, COMMANDS.md, registry/*.yaml"
     exit 0
 } catch {
