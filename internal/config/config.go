@@ -30,9 +30,9 @@ type PathsConfig struct {
 //	EntrypointYAML: 远端单一 YAML 入口 URL（仅保留一项时的便捷字段，效果等价
 //	                于在 ProviderPaths 中追加一次）。
 type RegistryConfig struct {
-	URL             string
-	ProviderPaths   []string `toml:"provider_paths" json:"provider_paths"`
-	EntrypointYAML  string   `toml:"entrypoint_yaml" json:"entrypoint_yaml"`
+	URL            string
+	ProviderPaths  []string `toml:"provider_paths" json:"provider_paths"`
+	EntrypointYAML string   `toml:"entrypoint_yaml" json:"entrypoint_yaml"`
 	// JDKAPI 是 Adoptium 实时 JDK 元数据 API 基地址（如 https://example.invalid/adoptium-api）。
 	// 留空表示未启用实时 JDK 源；地址由用户显式配置，符合规则 8。
 	JDKAPI string `toml:"jdk_api" json:"jdk_api"`
@@ -69,14 +69,14 @@ func DefaultConfig() *Config {
 			Cache:    "cache",
 		},
 		Registry: RegistryConfig{
-			URL:            "",
+			URL: "",
 			// 默认 provider：~/.dvm/registry（init 时创建，数据可为空占位）。
 			ProviderPaths:  []string{"registry"},
 			EntrypointYAML: "",
 			// 默认实时源（开箱即用，可被用户覆盖；写入 config.toml 后为外部可配置数据源）。
-			JDKAPI:          "https://api.adoptium.net",
-			JDKDownload:     "",
-			JDKMirrors:      map[string]string{},
+			JDKAPI:      "https://api.adoptium.net",
+			JDKDownload: "",
+			JDKMirrors:  map[string]string{},
 			RuntimeAPI: map[string]string{
 				"node":   "https://nodejs.org/dist",
 				"go":     "https://go.dev/dl",
@@ -87,11 +87,12 @@ func DefaultConfig() *Config {
 				"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
 				"php":    "https://downloads.php.net/~windows",
 				"pip":    "https://pypi.org/pypi",
+				"maven":  "https://dlcdn.apache.org",
 			},
 			RuntimeDownload: map[string]string{
 				"uv": "gh-proxy",
 			},
-			RuntimeMirrors:  map[string]string{},
+			RuntimeMirrors: map[string]string{},
 			// DVM 自身的发布清单（仅描述 dvm 新版本 zip 的地址与校验和，由 package.ps1 生成）。
 			SelfUpdateURL: "https://gitee.com/zhoushouyi/dvm/raw/master/dist/latest.json",
 		},

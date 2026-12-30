@@ -1,4 +1,4 @@
-﻿package app
+package app
 
 import (
 	"context"
@@ -428,13 +428,22 @@ func TestMirrorOptions_PresetsAndOfficial(t *testing.T) {
 		t.Errorf("jdk 缺少 oracle 源: %+v", jdkState.Options)
 	}
 
-	// maven 只有本地 provider，无镜像可选，应给出提示
+	// maven 已内置国内 Apache 镜像可选（阿里云 / 清华 / 华为云，均已探测可用）
 	mvnState, err := svc.MirrorOptions("maven")
 	if err != nil {
 		t.Fatalf("MirrorOptions(maven) 失败: %v", err)
 	}
-	if len(mvnState.Options) != 1 || mvnState.Hint == "" {
-		t.Errorf("maven 应只有官方项并带提示: %+v", mvnState)
+	mvnGot := map[string]bool{}
+	for _, o := range mvnState.Options {
+		mvnGot[o.Value] = true
+	}
+	for _, want := range []string{"official", "aliyun", "tuna", "huaweicloud"} {
+		if !mvnGot[want] {
+			t.Errorf("maven 缺少下载源预设 %q（现有 %v）", want, mvnGot)
+		}
+	}
+	if mvnState.Hint != "" {
+		t.Errorf("maven 已有可选镜像，不应再提示无镜像: %q", mvnState.Hint)
 	}
 }
 

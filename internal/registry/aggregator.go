@@ -418,6 +418,7 @@ func (a *AggregatorClient) Fetch(ctx context.Context) (*Manifest, error) {
 //   - LocalProviderDirBackend：本地目录读取开销小，始终加载（无法预先知道内容）；
 //   - TOML/YAML 远程与实时源：携带工具的 backend 才会加载，跳过无关远程源，
 //     避免 search node/go 时被 uv 的 github.com API 或其它不可达源拖慢。
+//
 // 冲突与优先级语义与 Fetch 完全一致；tool 不存在时返回空 Manifest（而非错误）。
 func (a *AggregatorClient) FetchForTool(ctx context.Context, tool string) (*Manifest, error) {
 	tool = strings.TrimSpace(strings.ToLower(tool))
@@ -531,6 +532,11 @@ func backendMayProvide(be Backend, tool string) bool {
 		return strings.EqualFold(b.tool, tool)
 	case *AdoptiumBackend, *OracleBackend:
 		return strings.EqualFold(tool, "jdk")
+	case *URLRewriteBackend:
+		// 解包后按内层 Backend 判断，避免实时源被保守加载导致无关工具请求拖慢/超时
+		return backendMayProvide(b.inner, tool)
+	case *MavenBackend:
+		return strings.EqualFold(tool, "maven")
 	}
 	// 未知类型（未来新增 backend）保守加载，避免漏掉条目。
 	return true
@@ -639,7 +645,42 @@ func NewClientFromConfig(cfg *config.Config, baseDir string, fetcher Fetcher) Cl
 			}
 		}
 	}
+	// maven：动态版本源（从所选下载源目录列表发现全部版本），优先于静态 maven.yaml；
+	// 静态 provider 仍保留为离线兜底，选了镜像时由 URLRewriteBackend 重写其官方地址。
+	if cfg != nil {
+		if base := runtimeDownloadBase(cfg, "maven"); base != "" {
+			for i := range backends {
+				backends[i] = NewURLRewriteBackend(backends[i], "maven", base)
+			}
+		}
+		mavenAPI := strings.TrimSpace(cfg.Registry.RuntimeAPI["maven"])
+		if mavenAPI == "" && strings.TrimSpace(cfg.Registry.RuntimeDownload["maven"]) != "" {
+			mavenAPI = RuntimeOfficialAPIs["maven"]
+		}
+		if mavenAPI != "" {
+			backends = append(backends,
+				NewMavenBackend(mavenAPI, cfg.Registry.RuntimeDownload["maven"], fetcher).
+					WithMirrors(MergeRuntimePresetMirrors(cfg.Registry.RuntimeMirrors)))
+		}
+	}
 	return NewAggregatorClient(backends...)
+}
+
+// runtimeDownloadBase 返回某工具 runtime_download 配置对应的镜像基地址；
+// 未配置 / official / 非法镜像名返回空串。
+func runtimeDownloadBase(cfg *config.Config, tool string) string {
+	cur := strings.TrimSpace(cfg.Registry.RuntimeDownload[tool])
+	if cur == "" || strings.EqualFold(cur, "official") {
+		return ""
+	}
+	if strings.HasPrefix(cur, "http://") || strings.HasPrefix(cur, "https://") {
+		return cur
+	}
+	mirrors := MergeRuntimePresetMirrors(cfg.Registry.RuntimeMirrors)
+	if base, ok := mirrors[tool+":"+cur]; ok {
+		return base
+	}
+	return ""
 }
 
 // -------------------- helpers --------------------

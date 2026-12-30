@@ -39,8 +39,12 @@ var RuntimeMirrorPresets = map[string]string{
 	"php:windows":    "https://downloads.php.net/~windows",
 	"pip:aliyun":     "https://mirrors.aliyun.com/pypi/simple",
 	// uv 走 GitHub Release 下载：实测 ghproxy.com / ghfast.top 已不可用，gh-proxy.com 可用
-	"uv:gh-proxy":   "https://gh-proxy.com/",
-	"pip:tuna":       "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
+	"uv:gh-proxy": "https://gh-proxy.com/",
+	"pip:tuna":    "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
+	// maven：Apache 官方 CDN 的国内镜像（目录布局同为 /maven/maven-3/...）
+	"maven:aliyun":      "https://mirrors.aliyun.com/apache",
+	"maven:tuna":        "https://mirrors.tuna.tsinghua.edu.cn/apache",
+	"maven:huaweicloud": "https://mirrors.huaweicloud.com/apache",
 }
 
 // MergeRuntimePresetMirrors 返回预设+自定义合并后的镜像表（自定义同名覆盖）。
@@ -705,7 +709,6 @@ func (b *RuntimeBackend) pipPlatform() string {
 	return "unknown"
 }
 
-
 // -------------------- yarn / pnpm（npm registry 包） --------------------
 
 // npmPkgEntry 是 registry.npmjs.org/<pkg> JSON 的版本摘要子集。
@@ -785,7 +788,7 @@ func (b *RuntimeBackend) npmPlatform() string {
 
 // parseNpmBin 解析 npm registry 版本元数据里的 bin 字段，返回包根目录下的入口相对路径：
 //   - 对象：{"pnpm":"bin/pnpm.cjs","pnpx":"bin/pnpx.cjs"}（pnpm 10 及以前）
-//           {"pnpm":"pnpm","pnpx":"pnpx"}（pnpm 12+ 根目录布局，无 bin/ 子目录）
+//     {"pnpm":"pnpm","pnpx":"pnpx"}（pnpm 12+ 根目录布局，无 bin/ 子目录）
 //   - 字符串："bin/yarn.js"（单入口包）
 //
 // 结果按命令名排序并去重；空值返回 nil 时 installer 跳过 bin 自检、改用自动扫描兜底。
@@ -838,7 +841,6 @@ func parseNpmIntegrity(raw string) (algo, hexStr string) {
 	return "sha512", hex.EncodeToString(sum)
 }
 
-
 // -------------------- uv --------------------
 
 type githubReleaseAsset struct {
@@ -850,7 +852,6 @@ type githubRelease struct {
 	TagName string               `json:"tag_name"`
 	Assets  []githubReleaseAsset `json:"assets"`
 }
-
 
 // uvMirror rewrites a GitHub host URL through the configured download mirror.
 // When download is "" (empty) or "official", the URL is returned unchanged.
@@ -1022,5 +1023,6 @@ var RuntimeOfficialAPIs = map[string]string{
 	"pnpm":   "https://registry.npmjs.org",
 	"php":    "https://downloads.php.net/~windows",
 	"pip":    "https://pypi.org/pypi",
+	"maven":  "https://dlcdn.apache.org",
 	"uv":     "https://api.github.com/repos/astral-sh/uv/releases",
 }
