@@ -18,7 +18,9 @@
 
 ![Gitee 直接下载](../gitee-download.png)
 
-解压后**双击 `install.bat`** 即可：它会自动把安装目录和 `~/.dvm/shims` 写入用户 PATH（无需管理员权限），并自动执行 `dvm init`、复制内置 registry；装完**新开一个终端**就能直接敲 `dvm`（若提示找不到命令，重新打开终端或注销重登一次即可）。
+解压后**双击 `install.bat`** 即可：它会自动校验 `dvm.exe` 的 SHA256（不匹配会中止）、把安装目录和 `~/.dvm/shims` 写入用户 PATH（无需管理员权限），并自动执行 `dvm init`、复制内置 registry；装完**新开一个终端**就能直接敲 `dvm`（若提示找不到命令，重新打开终端或注销重登一次即可）。
+
+想核对下载的 zip 是否完整：`Get-FileHash .\dvm-v0.2.0-windows-amd64.zip -Algorithm SHA256`，与仓库里的 `dist/SHA256SUMS.txt` 对比即可。以后升级 DVM 自身也不用重新解压：执行 `dvm self-update`，它会拉取 `dist/latest.json` 发布清单、下载新 zip 并做 SHA256 校验，通过后原子替换 `dvm.exe`（旧版保留为 `dvm.exe.old` 可回退），再自动把 shim 重链到新二进制。
 
 > 只有**不经过 install.bat、直接运行解压目录里的 `dvm.exe`** 时，才需要手动把 `%USERPROFILE%\.dvm\shims` 和安装目录加入 PATH（可用 `dvm env --shell powershell` 查看片段）。包里已带：
 
@@ -54,10 +56,14 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
   - 垃圾桶按钮 = 移除该版本（先弹确认框；移除激活版本会自动取消激活，工具没有其他版本时连带清理 binmap 与 shim）；
   - 每个工具卡片头部下方会显示**真实版本**：页面直接执行 `java -version` / `mvn -v` / `go version` / `node -v` / `python --version` / `php -v`，把激活版本的实际输出显示在对应工具下面（不用自己开终端敲命令）；左上角「检查版本」可重跑，切换版本后自动更新。
 - **右栏「安装新版本」**：
-  - 选择工具（会记住上次选择），输入版本或前缀（如 `3` / `3.9`），也可以直接点下方版本标签；
+  - 选择工具（会记住上次选择），输入版本或前缀（如 `3` / `3.9`）即实时搜索过滤版本标签（如 python 输入 `3.1` 列出 3.1x 全部版本，也支持 `>=11` 与片段包含匹配），也可以直接点下方版本标签；
   - 「下载源」下拉按工具列出官方源与内置国内镜像（jdk：TUNA / Oracle CDN，go：阿里云 / 中科大，python：TUNA，uv：gh-proxy……），选完立即写入 `~/.dvm/config.toml`，等价 `dvm <tool> download`；
   - 点「安装」后下方日志区实时输出进度与百分比（SSE），**进行中可随时点「取消安装」**中断下载；
   - 选了国内镜像失败时，会自动改回官方源再试一次；安装完成自动刷新左侧列表。
+
+版本搜索示例（选 python，输入 `3.1`）：
+
+![版本搜索](../ui-search.jpg)
 
 ---
 
@@ -84,6 +90,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 - **幽灵激活自愈**：如果 `state.json` 里激活的版本目录已经被手动删掉，`dvm ui` 启动或刷新时会自动清除该激活项并提示，不再出现"激活了却找不到目录"的怪异状态。
 - **下载更稳**：瞬态网络错误 / 5xx 自动重试（最多 3 次），提示里会给出代理建议；页面可随时取消安装。
 - **JDK 下载源补全**：除 Adoptium 官方与 TUNA 外新增 Oracle CDN 选项（支持 JDK 27 等新 major，自动走 `/archive/`），国内网络也能装新版 JDK。
+- **校验与自更新**：发布包带 `SHA256SUMS.txt`（zip 校验和）与 `latest.json`（self-update 清单）；`install.bat` 安装前校验 `dvm.exe` 的 SHA256；`dvm self-update`（`--check` 只检查、`--force` 强制、`--url` 指定清单）负责后续升级自身。
 
 ---
 
@@ -120,6 +127,8 @@ dvm update --force jdk@21   # 强制重装
 dvm prune -a                # 清理旧版本（默认保留 2 个，dry-run）
 dvm prune -a --force        # 真正执行
 dvm clean cache --force     # 清空下载缓存
+dvm self-update             # 更新 DVM 自身（--check 只检查）
+dvm self-update --check
 
 # 下载源
 dvm jdk download oracle     # 常用的镜像/官方源预设

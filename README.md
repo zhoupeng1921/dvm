@@ -8,12 +8,16 @@
 2. **解压后双击 `install.bat`**
 3. **新开一个终端，执行 `dvm ui`**，浏览器里点鼠标即可完成安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断
 
-> `install.bat` 会自动完成 PATH 写入、registry 复制与 `dvm init`（无需管理员权限，无需手动做其他操作）。  
-> 装完可执行 `dvm version` 确认版本与 commit（版本号相同也能区分新包与旧包）。
+> `install.bat` 会自动完成 PATH 写入、registry 复制与 `dvm init`（无需管理员权限，无需手动做其他操作），安装前还会自动校验 `dvm.exe` 的 SHA256（不匹配会中止）。  
+> 装完可执行 `dvm version` 确认版本与 commit（版本号相同也能区分新包与旧包）；以后更新 DVM 自身只需 `dvm self-update`。
 
 ![启动 dvm ui](ui-start.png)
 
 ![DVM 控制台主界面](ui-console.png)
+
+右栏「安装新版本」支持**版本搜索**（输入版本号 / 前缀即时过滤，如 python 输入 `3.1`）：
+
+![版本搜索](ui-search.jpg)
 
 ---
 
@@ -92,6 +96,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 - **Shim 硬链接瘦身**：同卷 shim 默认硬链接到 `dvm.exe`（N 个 shim 只占一份体积），旧的整份副本会在下次 `use` / `install` 时自动迁移为硬链接。
 - **状态自愈**：`state.json` 中指向已不存在目录的"幽灵激活项"会在 `dvm ui` 启动或刷新时自动清除并给出提示。
 - **下载稳健性**：下载自动重试（瞬态网络错误 / 5xx，最多 3 次），页面可随时取消；选了国内镜像失败时会自动回退官方源重试一次。
+- **校验与自更新**：发布包附带 `SHA256SUMS.txt` 与 `latest.json`；`install.bat` 安装前校验 `dvm.exe` 的 SHA256；`dvm self-update` 拉取最新发布清单、SHA256 校验后原子替换 `dvm.exe`（旧版保留为 `.old` 便于回退，失败自动回滚）并重链 shim 硬链接。
 
 ## 项目结构
 
@@ -121,6 +126,7 @@ dvm
 ### 直接下载（免构建）
 
 - [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
+- 校验 zip 完整性：把 `Get-FileHash .\dvm-v0.2.0-windows-amd64.zip -Algorithm SHA256`（或 `certutil -hashfile dvm-v0.2.0-windows-amd64.zip SHA256`）的输出与 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt) 对比；`install.bat` 安装时还会自动校验包内 `dvm.exe` 的 SHA256，不匹配直接中止
 - 绕过 `install.bat` 直接运行 `dvm.exe` 时，才需要手动把安装目录和 `%USERPROFILE%\.dvm\shims` 加入 PATH（`install.bat` 会自动写入）
 - 卸载：运行包里的 `uninstall.bat`
 
@@ -206,6 +212,18 @@ dvm prune [--all|-a]        # 清理旧版本：默认 keep=2、dry-run
 dvm prune -a --force        # 真正执行（--keep N 调整保留数量）
 dvm prune jdk@11 -f         # 精确删除指定版本（非激活版本）
 ```
+
+#### 更新 DVM 自身（self-update）
+
+```bash
+dvm self-update              # 检查并更新到最新发布版本（SHA256 校验 + 原子替换 + 重链 shim）
+dvm self-update --check      # 只检查是否有新版本，不下载不替换
+dvm self-update --force      # 即使已是同一构建也强制重新下载替换
+dvm self-update --url <清单地址>   # 临时指定发布清单（默认见 config.toml 的 registry.self_update_url）
+```
+
+> 默认清单地址为 `https://gitee.com/zhoushouyi/dvm/raw/master/dist/latest.json`（记录 version / commit / buildTime / zip 地址 / sha256），可在 `~/.dvm/config.toml` 的 `[registry]` 下用 `self_update_url` 覆盖。  
+> 更新前后可用 `dvm version` 对照 commit；旧二进制保留在 `dvm.exe.old`（仍被旧进程占用时保留到退出后，可手动删除）。
 
 #### 本地 Web 界面（dvm ui）
 
