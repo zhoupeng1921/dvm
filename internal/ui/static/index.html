@@ -394,11 +394,11 @@
 
   <section class="panel">
     <div class="panel-head">
-      <div class="panel-title">安装新版本<span>支持版本前缀，如 3 / 3.9</span></div>
+      <div class="panel-title">安装新版本<span>输入即搜索版本，如 3 / 3.9 / 11（也支持 >=11 筛选）</span></div>
     </div>
     <div class="form-row">
       <select id="tool-select" title="选择要安装的工具"><option value="">加载中…</option></select>
-      <input id="version-input" placeholder="版本或前缀，如 3 / 3.9" autocomplete="off">
+      <input id="version-input" placeholder="搜索版本 / 前缀，如 3、3.9、11、>=11" autocomplete="off">
       <div class="btn-group">
         <button id="install-btn">安装</button>
         <button id="cancel-btn" class="ghost-danger" hidden title="取消正在进行的安装（中断下载）">取消安装</button>
@@ -688,21 +688,37 @@
     }
   }
 
-  async function loadToolVersions(tool) {
+  let versionQuerySeq = 0;
+  let versionQueryTimer = null;
+
+  // 读取工具可用版本并渲染标签；query 非空时为版本搜索（后端按前缀 / >=版本 过滤）
+  async function loadToolVersions(tool, query) {
     const chips = $('chips');
     const hint = $('tool-hint');
     chips.innerHTML = '';
     tool = (tool || '').trim();
+    query = (query || '').trim();
     if (!tool) return;
+    const seq = ++versionQuerySeq;
     try {
-      hint.textContent = '正在读取 ' + tool + ' 的可用版本…';
-      const res = await api('/api/registry/versions?tool=' + encodeURIComponent(tool), {}, 15000);
-      hint.textContent = '';
-      const shown = (res.versions || []).slice(0, 10);
+      hint.textContent = query ? ('正在搜索 ' + tool + ' 版本 ' + query + '…') : ('正在读取 ' + tool + ' 的可用版本…');
+      const url = '/api/registry/versions?tool=' + encodeURIComponent(tool) + (query ? '&query=' + encodeURIComponent(query) : '');
+      const res = await api(url, {}, 15000);
+      if (seq !== versionQuerySeq) return;
+      const all = res.versions || [];
+      const total = res.total || all.length;
+      const limit = query ? 50 : 10;
+      const shown = all.slice(0, limit);
       if (!shown.length) {
-        chips.innerHTML = '<span class="muted">该工具暂无可用版本</span>';
+        hint.textContent = query
+          ? ('未找到匹配 “' + query + '” 的版本（共 ' + total + ' 个可用版本），换个关键词试试')
+          : '';
+        chips.innerHTML = '<span class="muted">' + (query ? '没有匹配的版本' : '该工具暂无可用版本') + '</span>';
         return;
       }
+      hint.textContent = query
+        ? ('匹配 ' + total + ' 个版本' + (total > limit ? ('，显示前 ' + limit + ' 个') : '') + ' — 点击填入或直接点「安装」')
+        : '';
       chips.innerHTML = shown.map((v) => (
         `<span class="chip" data-ver="${esc(v.version)}">${esc(v.version)}${v.status.indexOf('installed') === 0 ? ' ✓' : ''}</span>`
       )).join('');
@@ -710,8 +726,19 @@
         c.addEventListener('click', () => { $('version-input').value = c.dataset.ver; });
       });
     } catch (e) {
+      if (seq !== versionQuerySeq) return;
       hint.textContent = '未能读取 ' + tool + ' 的可用版本（' + e.message + '），可直接填写版本号后安装';
     }
+  }
+
+  // 输入框即版本搜索：输入时防抖查询该工具的匹配版本，清空后恢复最新 10 个
+  function scheduleVersionSearch() {
+    clearTimeout(versionQueryTimer);
+    versionQueryTimer = setTimeout(() => {
+      const tool = $('tool-select').value;
+      const q = $('version-input').value.trim();
+      loadToolVersions(tool, q);
+    }, 260);
   }
 
   const TOOL_KEY = 'dvm.ui.tool';
@@ -1288,6 +1315,7 @@
     }
   });
   $('version-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') install(); });
+  $('version-input').addEventListener('input', scheduleVersionSearch);
 
   // 维护中心事件
   $('doctor-btn').addEventListener('click', runDoctor);
