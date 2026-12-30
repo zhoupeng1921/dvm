@@ -18,7 +18,9 @@
 
 ![Gitee 直接下载](../gitee-download.png)
 
-解压后双击 `install.bat`（或直接运行解压目录里的 `dvm.exe`），再把 `~/.dvm/shims` 加入 PATH 即可。包里已带：
+解压后**双击 `install.bat`** 即可：它会自动把安装目录和 `~/.dvm/shims` 写入用户 PATH（无需管理员权限），并自动执行 `dvm init`、复制内置 registry；装完**新开一个终端**就能直接敲 `dvm`（若提示找不到命令，重新打开终端或注销重登一次即可）。
+
+> 只有**不经过 install.bat、直接运行解压目录里的 `dvm.exe`** 时，才需要手动把 `%USERPROFILE%\.dvm\shims` 和安装目录加入 PATH（可用 `dvm env --shell powershell` 查看片段）。包里已带：
 
 - `dvm.exe`
 - `install.bat` / `uninstall.bat`

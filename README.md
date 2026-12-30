@@ -113,7 +113,7 @@ dvm
 
 ### 直接下载（免构建）
 
-不想自己编译：直接下载仓库内已打包好的 Windows 包，解压后双击 `install.bat`（或直接使用 `dvm.exe`）：
+不想自己编译：直接下载仓库内已打包好的 Windows 包，解压后双击 `install.bat`——它会自动把安装目录与 `~/.dvm\shims` 写入用户 PATH（无需管理员权限）并执行 `dvm init`，装完**新开终端**即可使用 `dvm`。只有绕过 `install.bat` 直接使用 `dvm.exe` 时，才需要手动把 `%USERPROFILE%\.dvm\shims` 加入 PATH：
 
 - [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
 
