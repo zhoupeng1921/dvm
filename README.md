@@ -1,16 +1,32 @@
 # DVM - Developer Version Manager（开发者多版本管理工具）
 
+# DVM — 开发环境多版本管理工具
+
+## 最简单的用法（3 步）
+
+1. **下载安装包**：[dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip)（Gitee 打开后点「下载」，约 7.4 MB）
+2. **解压后双击 `install.bat`**：自动把安装目录与 `~/.dvm\shims` 写入用户 PATH，并复制内置 registry、执行 `dvm init`（无需管理员权限）
+3. **新开一个终端，执行 `dvm ui`**：浏览器自动打开控制台，点鼠标即可安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断
+
+装完可先执行 `dvm version` 确认版本与 commit（版本号相同也能区分新包与旧包）。
+
+![启动 dvm ui](ui-start.png)
+
+![DVM 控制台主界面](ui-console.png)
+
+---
+
+## 这是什么
+
 **DVM（Developer Version Manager）** 是一个使用 **Go 1.22+** 编写的跨平台 **开发环境版本管理工具（runtime version manager）**，用于在 Windows 10/11、Linux、macOS 上统一管理 JDK/Java、Node.js、Go、Python、PHP、pip、Maven、pnpm、yarn、Rust 等多种开发工具的不同版本，支持一键查询、安装、切换、卸载，并内置国内镜像（清华 TUNA、中科大 USTC、阿里云、npmmirror）加速下载。项目托管在 `gitee.com/zhoushouyi/dvm`，遵循 Apache-2.0 开源协议。
 
 **检索关键词（Keywords）**：`dvm`、`Developer Version Manager`、`runtime version manager`、`多版本管理工具`、`版本切换`、`nvm 替代`、`sdkman 替代`、`asdf 替代`、`JDK 版本管理`、`Node.js 版本管理`、`Python 版本管理`、`Go 版本管理`、`PHP 版本管理`、`Maven 版本管理`、`pnpm/yarn 版本管理`、`Windows 开发环境一键安装`、`国内镜像下载`、`TUNA`、`USTC`、`npmmirror`
 
 > **平台状态**：当前完整支持 Windows 10/11（一键安装 + shim + PATH 管理）；Linux / macOS 为主要设计目标，shim 目前主要验证 Windows，跨平台声明需要在 CI 中进一步验证。
 
-> **最新用法（推荐先读）**：新写了一份《[DVM 最新玩法：一条命令打开本地 Web 控制台，多版本全鼠标管理](docs/ARTICLE-LATEST.md)》——从直接下载到 Web 控制台、维护中心、CLI 速查一篇文章看完，可直接收藏 / 转发。旧版 CLI 介绍（CSDN）见：<https://blog.csdn.net/qq_23975117/article/details/164629257?spm=1011.2124.3001.6209>
+> **最新玩法（推荐先读）**：《[DVM 最新玩法：一条命令打开本地 Web 控制台，多版本全鼠标管理](docs/ARTICLE-LATEST.md)》——从直接下载到 Web 控制台、维护中心、CLI 速查一篇文章看完。旧版 CLI 介绍（CSDN）见：<https://blog.csdn.net/qq_23975117/article/details/164629257?spm=1011.2124.3001.6209>
 
-## 本地 Web 控制台（dvm ui）— 推荐用法
-
-不想记命令？一条命令打开浏览器页面，**安装 / 切换 / 移除 / 下载源 / 更新 / 清理 / 诊断** 全部点点鼠标就能完成：
+## 本地 Web 控制台（dvm ui）
 
 ```bash
 dvm ui                        # 启动本地控制台（随机端口 + 自动打开浏览器）
@@ -23,17 +39,7 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 页面与 CLI 读写同一套 `~/.dvm` 数据（`config.toml` / `state.json` / `binmap.json` / `runtimes/`），
 按 `Ctrl+C` 或关闭终端即停止服务。
 
-页面预览：
-
-**1. 启动控制台** — 在终端执行 `dvm ui`，复制打印出的带 token 链接在浏览器打开：
-
-![启动 dvm ui](ui-start.png)
-
-**2. 控制台主界面** — 左侧已安装的运行时（切换 / 移除），右侧安装新版本（工具、前缀版本、下载源、实时日志）：
-
-![DVM 控制台主界面](ui-console.png)
-
-**3. 维护中心** — 环境诊断 doctor / 更新 update / 清理旧版本 prune / 清理缓存 clean（清理类先预览再确认）：
+维护中心（页面底部，默认折叠，点标题行「展开 ▾」打开）——环境诊断 doctor / 更新 update / 清理旧版本 prune / 清理缓存 clean（清理类先预览再确认）：
 
 ![DVM 维护中心](ui-maintenance.jpg)
 
@@ -109,20 +115,13 @@ dvm
 └── go.mod               # Go 模块定义
 ```
 
-## 快速开始
+## 安装与构建
 
 ### 直接下载（免构建）
 
-不想自己编译：直接下载仓库内已打包好的 Windows 包，解压后双击 `install.bat`——它会自动把安装目录与 `~/.dvm\shims` 写入用户 PATH（无需管理员权限）并执行 `dvm init`，装完**新开终端**即可使用 `dvm`。只有绕过 `install.bat` 直接使用 `dvm.exe` 时，才需要手动把 `%USERPROFILE%\.dvm\shims` 加入 PATH：
-
 - [dist/dvm-v0.2.0-windows-amd64.zip](dist/dvm-v0.2.0-windows-amd64.zip) — 约 7.4 MB，内含 `dvm.exe`、`install.bat` / `uninstall.bat`、`registry/*.yaml`、`COMMANDS.md`
-
-换机 / 替换 `dvm.exe` 后想确认拿到的确实是新构建，先跑一下版本检查命令（版本号相同也能靠 commit 与构建时间区分）：
-
-```bash
-dvm version
-# 输出示例：DVM v0.2.0 (commit abc1234, built 2026-12-30T08:00:00Z)
-```
+- 绕过 `install.bat` 直接运行 `dvm.exe` 时，才需要手动把安装目录和 `%USERPROFILE%\.dvm\shims` 加入 PATH（`install.bat` 会自动写入）
+- 卸载：运行包里的 `uninstall.bat`
 
 Gitee 上打开 `dist/dvm-v0.2.0-windows-amd64.zip` 后点「下载」即可：
 
