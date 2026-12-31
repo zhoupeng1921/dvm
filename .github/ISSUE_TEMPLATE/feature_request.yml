@@ -1,0 +1,39 @@
+name: Feature request / 功能建议
+description: Suggest an idea or improvement for DVM (English or 中文均可).
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem are you trying to solve? Which tools / workflow are involved?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or interface you would like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or other tools you have tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI
+        - Web console (dvm ui)
+        - Supported tool / mirror
+        - Project (.dvm.toml) / per-directory switching
+        - Packaging / installer / self-update
+        - Documentation / English docs
+        - Other
+    validations:
+      required: true

@@ -1,0 +1,55 @@
+name: Bug report / 缺陷反馈
+description: Report a reproducible problem with DVM (English or 中文均可).
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please include as much detail as possible.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug, what you expected, and what actually happened.
+      placeholder: "Example: `dvm ui` opened the page, but clicking Install on maven@3.9.16 failed with ..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `dvm ui`
+        2. Select tool ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `dvm version`, Windows version, and the tool@version involved.
+      placeholder: |
+        dvm version:
+        OS: Windows 11 23H2
+        tool@version: maven@3.9.16
+        shell: PowerShell 5.1
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and logs
+      description: Paste output of `dvm doctor`, relevant terminal output, or screenshots.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: The problem is reproducible with the latest release from dist/.
+          required: false

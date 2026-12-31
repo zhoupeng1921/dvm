@@ -1,6 +1,13 @@
-# DVM - Developer Version Manager（开发者多版本管理工具）
-
 # DVM — 开发环境多版本管理工具
+
+[![CI](https://github.com/zhoupeng1921/dvm/actions/workflows/ci.yml/badge.svg)](https://github.com/zhoupeng1921/dvm/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?logo=windows&logoColor=white)](#平台状态)
+
+**简体中文** | [English](README.en.md)
+
+主仓库：[Gitee](https://gitee.com/zhoushouyi/dvm) · GitHub 镜像：[zhoupeng1921/dvm](https://github.com/zhoupeng1921/dvm)（每 30 分钟自动同步）
 
 ## 支持的工具（完整清单）
 
@@ -40,6 +47,10 @@ DVM 开箱即用支持以下 **11 种工具**。表中「工具名」就是命�
 ![启动 dvm ui](ui-start.png)
 
 ![DVM 控制台主界面（含项目卡片、已安装运行时、安装新版本）](ui-console.jpg)
+
+### 演示
+
+![DVM 演示：启动控制台、新增项目、切换、绑定目录、安装新版本](docs/demo.gif)
 
 右栏「安装新版本」支持**版本搜索**（输入版本号 / 前缀即时过滤，如 python 输入 `3.1`）：
 
@@ -307,7 +318,7 @@ dvm ui --no-open              # 只打印访问链接，不自动打开浏览器
 dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 ```
 
-页面能做什么、怎么点，见文首 **[本地 Web 控制台（dvm ui）— 推荐用法](#本地-web-控制台dvm-ui推荐用法)**。
+页面能做什么、怎么点，见 **[本地 Web 控制台（dvm ui）](#本地-web-控制台dvm-ui)**。
 
 #### 环境 / shim 管理
 
@@ -320,7 +331,7 @@ dvm clean binmap -f        # 重置 binmap.json
 dvm clean all -f           # 清理 cache + shims + binmap
 ```
 
-#### 下载源配置（jdk / node / go / python / rust / php / pip / pnpm / yarn 同构）
+#### 下载源配置（全部 11 种工具同构：jdk 用 `dvm jdk ...`，其余用各自工具名）
 
 ```bash
 dvm <tool> api <url>              # 设置官方元数据 API 基地址
@@ -406,6 +417,10 @@ dvm use pnpm@10
 
 全部命令：`dvm pnpm api|download|mirror`、`dvm yarn api|download|mirror`（与 `dvm node/go/python/rust` 同构）。
 
+## 仓库同步（Gitee → GitHub）
+
+Gitee 是主仓库，GitHub 只作为镜像：`.github/workflows/sync-from-gitee.yml` 每 30 分钟运行一次，抓取 Gitee 的 `master` 和所有 tag，仅做 fast-forward 推送到 GitHub 默认分支；也可以在 GitHub Actions 页面手动点 **Run workflow** 立即同步。若 GitHub 分支上存在 Gitee 没有的提交，任务会停止并报错，不会强行覆盖。
+
 ## 设计原则
 
 1. **简洁性**：代码力求简洁，避免不必要的复杂性。
@@ -424,4 +439,4 @@ dvm use pnpm@10
 
 ## 许可证
 
-详见项目根目录 LICENSE 文件。
+详见项目根目录 LICENSE 文件（Apache-2.0）。变更记录见 [CHANGELOG.md](CHANGELOG.md)，英文文档见 [README.en.md](README.en.md)。

@@ -1,0 +1,63 @@
+name: Sync from Gitee
+
+on:
+  schedule:
+    # Every 30 minutes (GitHub may delay scheduled runs during peak load)
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-from-gitee
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Gitee master -> GitHub mirror
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Fetch Gitee and fast-forward
+        id: sync
+        env:
+          GITEE_URL: https://gitee.com/zhoushouyi/dvm.git
+        run: |
+          set -euo pipefail
+          branch="${{ github.event.repository.default_branch }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add gitee "$GITEE_URL"
+          git fetch --prune gitee "+refs/heads/*:refs/remotes/gitee/*" "+refs/tags/*:refs/tags/*"
+          before="$(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor HEAD gitee/master; then
+            echo "::error::GitHub branch ${branch} has commits not present on Gitee; refusing to overwrite (fast-forward only)."
+            git log --oneline --left-right --graph HEAD...gitee/master | head -30
+            exit 1
+          fi
+          git merge --ff-only gitee/master
+          after="$(git rev-parse HEAD)"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          if [ "$before" != "$after" ]; then
+            git push origin "HEAD:refs/heads/${branch}"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Synced ${before}..${after} -> ${branch}"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date (${after})"
+          fi
+          git push origin --tags
+
+      - name: Trigger CI for synced commit
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run ci.yml --ref "${{ steps.sync.outputs.branch }}"

@@ -6,7 +6,7 @@
 
 **DVM（Developer Version Manager）** 是一个 Go 编写的跨平台开发环境版本管理工具，内置支持 **11 种工具**：`jdk`、`maven`、`node`、`go`、`python`、`rust`、`php`、`pip`、`uv`、`yarn`、`pnpm`，每个工具可安装多个独立版本到 `~/.dvm/runtimes`，通过 shim 路由命令，不污染系统目录、不修改系统环境变量之外的任何东西。
 
-项目地址：<https://gitee.com/zhoushouyi/dvm>（Apache-2.0）
+项目地址：<https://gitee.com/zhoushouyi/dvm>（主仓库，Apache-2.0）；GitHub 镜像：<https://github.com/zhoupeng1921/dvm>
 
 ---
 
@@ -42,6 +42,8 @@ dvm ui --addr 127.0.0.1:7878  # 指定监听地址
 ```
 
 ![启动 dvm ui](../ui-start.png)
+
+![DVM 控制台演示：项目、切换、绑定目录、搜索安装、维护中心](../docs/demo.gif)
 
 **安全说明**：页面只监听本机回环地址（`127.0.0.1` 随机端口），启动链接自带一次性 token；未带 token 访问页面返回 403、调 API 返回 401。页面与 CLI 读写同一套 `~/.dvm` 数据（`config.toml` / `state.json` / `binmap.json` / `runtimes/`），按 `Ctrl+C` 或关闭终端即停止服务。
 
